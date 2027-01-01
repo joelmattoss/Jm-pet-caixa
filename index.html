@@ -11,20 +11,29 @@ nav{display:flex;gap:6px;overflow:auto;padding:10px;background:#fff;position:sti
 main{max-width:760px;margin:auto;padding:14px}.card{background:#fff;border-radius:18px;padding:16px;margin:12px 0;box-shadow:0 4px 18px #0001}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.big{font-size:26px;font-weight:900}.lab{color:#666;font-size:13px}
 input,select{width:100%;padding:13px;border:1px solid #ddd;border-radius:12px;margin:6px 0 12px;font-size:16px}
-.btn{width:100%;padding:15px;border:0;border-radius:14px;background:#ff7a00;color:#fff;font-weight:900;font-size:17px;cursor:pointer}
+.btn{width:100%;padding:15px;border:0;border-radius:14px;background:#0a8a3a;color:#fff!important;font-weight:900;font-size:17px;cursor:pointer}
+.btn-red{background:#d61f1f!important;color:#fff!important}
+.btn-blue{background:#1565c0!important;color:#fff!important}
+.btn-green{background:#0a8a3a!important;color:#fff!important}
+.btn-gray{background:#666!important;color:#fff!important}
+.btn-mini{border:0;border-radius:8px;padding:5px 9px;font-weight:800;font-size:13px;cursor:pointer;margin-left:4px}
+.btn-edit{background:#e3f2fd;color:#1565c0!important}
+.btn-del{background:#ffe3e3;color:#c62828!important}
 .pay{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pay button{padding:14px;border:2px solid #eee;border-radius:14px;background:#fff;font-weight:800;cursor:pointer}.pay button.on{border-color:#ff7a00;background:#fff1e6}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid #eee;text-align:left}.ok{color:#148a45;font-weight:900}.bad{color:#c62828;font-weight:900}.count{display:grid;grid-template-columns:1fr auto auto auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #eee}.count button{width:44px;height:44px;border-radius:50%;border:0;background:#ff7a00;color:#fff;font-size:22px;font-weight:900;cursor:pointer}.count input{width:70px;text-align:center;margin:0;padding:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid #eee;text-align:left}.ok{color:#0a8a3a!important;font-weight:900}.bad{color:#d61f1f!important;font-weight:900}.count{display:grid;grid-template-columns:1fr auto auto auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #eee}.count button{width:44px;height:44px;border-radius:50%;border:0;background:#ff7a00;color:#fff;font-size:22px;font-weight:900;cursor:pointer}.count input{width:70px;text-align:center;margin:0;padding:10px}
 @media(max-width:560px){.grid{grid-template-columns:1fr 1fr}}
-.pay button.on{background:#ff7a00!important;color:#fff!important;border:3px solid #111!important;font-weight:900}.pay button.on::before{content:"✓ "}.ok{color:#0a8a3a!important;font-weight:900}.bad{color:#d61f1f!important;font-weight:900}
-.btn{background:#0a8a3a!important}
-button[onclick*="boleto"]{background:#1565c0!important}
-button[onclick*="conferir"]{background:#1565c0!important}
+.pay button.on{background:#ff7a00!important;color:#fff!important;border:3px solid #111!important;font-weight:900}.pay button.on::before{content:"✓ "}
 .card{border-top:6px solid #ff7a00}
-h2{color:#111}@media(max-width:640px){body{font-size:18px}button,input{font-size:18px;min-height:52px}.card{margin:10px;padding:16px}}
+h2{color:#111}@media(max-width:640px){body{font-size:18px}button,input{font-size:18px;min-height:52px}.card{margin:10px;padding:16px}.btn-mini{min-height:36px;font-size:14px}}
 @media(min-width:900px){main{max-width:980px;margin:auto}.card{padding:24px}}
 button,input{touch-action:manipulation}
 .azul{color:#1565c0!important;font-weight:900}
 #statusSync{font-size:12px;margin-top:4px;color:#ccc}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:1000;padding:14px}
+.modal-bg.open{display:flex}
+.modal-box{background:#fff;border-radius:18px;padding:20px;max-width:480px;width:100%;box-shadow:0 12px 32px rgba(0,0,0,.28);border-top:6px solid #1565c0}
+.item-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #f0f0f0;flex-wrap:wrap}
+.item-row:last-child{border-bottom:0}
 </style>
 </head>
 <body>
@@ -35,6 +44,27 @@ button,input{touch-action:manipulation}
 </header>
 <nav id="nav"></nav>
 <main id="app"></main>
+
+<div id="modalRetificar" class="modal-bg" onclick="if(event.target===this)fecharModalRetificar()">
+  <div class="modal-box">
+    <h3 id="modalRetTitulo" style="margin-top:0">Retificar lançamento</h3>
+    <p id="modalRetInfo" style="font-size:13px;color:#555;margin-top:-6px"></p>
+    <label id="modalRetLabelDesc">Descrição / Motivo</label>
+    <input id="modalRetDesc" type="text">
+    <div id="modalRetDetWrap" style="display:none">
+      <label>Descrição detalhada</label>
+      <input id="modalRetDet" type="text">
+    </div>
+    <label>Valor (R$)</label>
+    <input id="modalRetVal" type="text" inputmode="decimal" placeholder="Ex.: 150,00">
+    <p id="msgRetificar" style="font-weight:900;margin:6px 0 12px"></p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <button type="button" class="btn btn-gray" onclick="fecharModalRetificar()">Cancelar</button>
+      <button type="button" class="btn btn-blue" onclick="salvarRetificacao()">Salvar ajuste</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const SUPA_URL = 'https://asxopkpixzaqwhouhkit.supabase.co';
 const SUPA_KEY = 'sb_publishable_wTJOV7itLe2AH1xMGEuNdw_Dl8VtOjn';
@@ -80,13 +110,14 @@ let tipoDesc = 'pct';
 let data = hojeLocal();
 let sessaoCaixa = null;
 try { sessaoCaixa = JSON.parse(localStorage.getItem('caixa-sessao') || 'null'); } catch (_e) { sessaoCaixa = null; }
-let meuPapel = localStorage.getItem('caixa-papel') || '';
+let meuPapel = (localStorage.getItem('caixa-papel') || '').trim().toLowerCase();
 let carrinho = [];
 let _buscaTimer = null;
 let contagem = {};
 let modoContagem = 'fechamento';
 let contagemMexeu = false;
 let sincronizando = false;
+let itemRetificando = null;
 
 const notas = [
   [200, 'Notas de 200'], [100, 'Notas de 100'], [50, 'Notas de 50'], [20, 'Notas de 20'],
@@ -104,6 +135,10 @@ const save = () => localStorage.setItem('jmpet-caixa', JSON.stringify(db));
 const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
 function sum(arr, f) { return arr.filter(f).reduce((a, x) => a + (+x.valor || 0), 0); }
 
+function ehAdmin() {
+  return meuPapel !== 'colaborador';
+}
+
 function setStatusSync(texto, cor) {
   const el = document.getElementById('statusSync');
   if (el) {
@@ -112,14 +147,24 @@ function setStatusSync(texto, cor) {
   }
 }
 
+function mostrarMsgAcao(texto, cor) {
+  const el = document.getElementById('msgAcao');
+  if (el) {
+    el.textContent = texto;
+    el.style.color = cor || '#d61f1f';
+    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
 function colorirDinheiro() {
   document.querySelectorAll('button,label,.lab,p,h3').forEach(e => {
     if (e.children.length === 0) {
       if (e.id && /^msg/i.test(e.id)) return;
+      if (e.classList && (e.classList.contains('btn') || e.classList.contains('btn-mini'))) return;
       const t = e.textContent || '';
       if (/dinheiro/i.test(t)) e.style.color = '#1565c0';
       else if (/sangria|gasto|retirada|retirado|boleto|falta/i.test(t)) e.style.color = '#d61f1f';
-      else if (/pix|cartão|cartao|venda bruta|sobra/i.test(t)) e.style.color = '#0a8a3a';
+      else if (/pix|cartão|cartao|venda bruta|sobra|suprimento|complemento/i.test(t)) e.style.color = '#0a8a3a';
       if (/R\$\s*-/.test(t)) e.style.color = '#d61f1f';
     }
   });
@@ -151,7 +196,7 @@ async function carregarPapel() {
     if (r.ok) {
       const j = await r.json();
       if (Array.isArray(j) && j[0] && j[0].papel) {
-        meuPapel = j[0].papel;
+        meuPapel = String(j[0].papel).trim().toLowerCase();
         localStorage.setItem('caixa-papel', meuPapel);
       }
     }
@@ -205,14 +250,22 @@ async function gravarLancamentoSupa(l) {
 }
 
 async function excluirLancamentoSupa(clientId) {
-  if (!clientId || !sessaoCaixa || !sessaoCaixa.access_token) return;
+  if (!clientId || !sessaoCaixa || !sessaoCaixa.access_token) return false;
   try {
-    await fetch(SUPA_URL + '/rest/v1/caixa_lancamentos?client_id=eq.' + encodeURIComponent(clientId), {
+    const r = await fetch(SUPA_URL + '/rest/v1/caixa_lancamentos?client_id=eq.' + encodeURIComponent(clientId), {
       method: 'DELETE',
       headers: supaHeaders()
     });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      setStatusSync('Erro ao excluir no Supabase: ' + (e.message || r.status), '#ff8a80');
+      return false;
+    }
+    setStatusSync('Exclusão sincronizada com Supabase', '#81c784');
+    return true;
   } catch (_e) {
     setStatusSync('Offline — exclusão feita apenas local', '#ffcc80');
+    return false;
   }
 }
 
@@ -331,13 +384,46 @@ async function sincronizarSupa(silencioso) {
   }
 }
 
-function saldoCaixa() {
-  const din = db.vendas.filter(x => x.data === data && x.pag === 'dinheiro').reduce((a, x) => a + (+x.valor || 0), 0);
-  const san = sum(db.sangrias, x => x.data === data);
-  const gas = sum(db.gastos, x => x.data === data);
-  const sup = sum(db.suprimentos, x => x.data === data);
-  const abe = db.aberturas[data] || 0;
+function saldoCaixaData(dt) {
+  const din = db.vendas.filter(x => x.data === dt && x.pag === 'dinheiro').reduce((a, x) => a + (+x.valor || 0), 0);
+  const san = sum(db.sangrias, x => x.data === dt);
+  const gas = sum(db.gastos, x => x.data === dt);
+  const sup = sum(db.suprimentos, x => x.data === dt);
+  const abe = db.aberturas[dt] || 0;
   return abe + din + sup - san - gas;
+}
+
+function saldoCaixa() {
+  return saldoCaixaData(data);
+}
+
+function botoesAdmin(k, idx) {
+  if (!ehAdmin()) return '';
+  return `<span><button type="button" class="btn-mini btn-edit" onclick="abrirModalRetificar('${k}',${idx})" title="Retificar lançamento">✏️ Retificar</button><button type="button" class="btn-mini btn-del" onclick="excluirItem('${k}',${idx})" title="Excluir lançamento">🗑 Excluir</button></span>`;
+}
+
+function salvarAberturaManual(el) {
+  const novoVal = Math.max(0, +el.value || 0);
+  const antigoVal = db.aberturas[data] || 0;
+  const saldoProjetado = saldoCaixaData(data) - antigoVal + novoVal;
+  const msgEl = document.getElementById('msgAbertura');
+  if (saldoProjetado < -0.001) {
+    el.value = antigoVal;
+    if (msgEl) {
+      msgEl.textContent = `Bloqueado! Reduzir a abertura para ${brl(novoVal)} deixaria o caixa do dia negativo (${brl(saldoProjetado)}). Ajuste ou exclua primeiro as saídas (sangrias/boletos/gastos).`;
+      msgEl.style.color = '#d61f1f';
+    }
+    return;
+  }
+  db.aberturas[data] = novoVal;
+  save();
+  gravarLancamentoSupa({ client_id: 'abertura_' + data, tipo: 'abertura', data, descricao: 'Abertura de caixa', valor: novoVal });
+  render();
+  const m = document.getElementById('msgAbertura');
+  if (m) {
+    m.textContent = `✓ Abertura atualizada para ${brl(novoVal)}.`;
+    m.style.color = '#0a8a3a';
+  }
 }
 
 function nav() {
@@ -350,19 +436,35 @@ function render() {
   let h = '';
   if (tab === 'painel') {
     const v = db.vendas.filter(x => x.data === data);
+    const sups = db.suprimentos.filter(x => x.data === data);
     const tot = sum(v, () => 1);
     const pix = sum(v, x => x.pag === 'pix');
     const cart = sum(v, x => x.pag === 'cartao');
     const din = sum(v, x => x.pag === 'dinheiro');
+    const sup = sum(sups, () => 1);
     const san = sum(db.sangrias, x => x.data === data);
     const gas = sum(db.gastos, x => x.data === data);
+    const caixaAgora = saldoCaixaData(data);
+    const vendaLiq = tot - san - gas;
     h = `<div class=card><label>Data</label><input type=date value=${data} onchange="data=this.value;render();sincronizarSupa(false)">
-    <div class=grid>${[['Venda bruta', tot, 'ok'], ['Pix', pix, 'ok'], ['Cartão', cart, 'ok'], ['🔵 Dinheiro', din, 'azul'], ['🔴 Sangrias (retirada)', san, 'bad'], ['🔴 Gastos (retirada)', gas, 'bad'], ['Venda líquida', tot - san - gas, (tot - san - gas) >= 0 ? 'ok' : 'bad']].map(x => `<div><div class=lab>${x[0]}</div><div class="big ${x[2]}">${x[2] === 'bad' && x[1] > 0 ? '− ' : ''}${brl(x[1])}</div></div>`).join('')}</div></div>
+    <div class=grid>${[
+      ['Venda bruta', tot, 'ok', false],
+      ['Pix', pix, 'ok', false],
+      ['Cartão', cart, 'ok', false],
+      ['🔵 Vendas em dinheiro', din, 'azul', false],
+      ['➕ Suprimentos (entrada)', sup, 'ok', false],
+      ['💵 Dinheiro em caixa agora', caixaAgora, caixaAgora >= 0 ? 'azul' : 'bad', false],
+      ['🔴 Sangrias / Boletos', san, 'bad', true],
+      ['🔴 Gastos (retirada)', gas, 'bad', true],
+      ['Venda líquida (vendas − saídas)', vendaLiq, vendaLiq >= 0 ? 'ok' : 'bad', false]
+    ].map(x => `<div><div class=lab>${x[0]}</div><div class="big ${x[2]}">${x[3] && x[1] > 0 ? '− ' : ''}${brl(x[1])}</div></div>`).join('')}</div></div>
+    <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
     <div class=card><h3>Conferência</h3><label>Pix na conta</label><input id=cpix type=number step=.01><label>Cartão na máquina</label><input id=ccart type=number step=.01>
-    <label>Dinheiro contado</label><input id=cdin type=number step=.01><label>Abertura de caixa</label><input id=cabe type=number step=.01 value=${db.aberturas[data] || 0} onchange="db.aberturas[data]=+this.value||0;save();gravarLancamentoSupa({client_id:'abertura_'+data,tipo:'abertura',data,descricao:'Abertura de caixa',valor:db.aberturas[data]})">
+    <label>Dinheiro contado</label><input id=cdin type=number step=.01><label>Abertura de caixa</label><input id=cabe type=number step=.01 value=${db.aberturas[data] || 0} onchange="salvarAberturaManual(this)"><p id=msgAbertura style="font-weight:900"></p>
     <h3>Contar o dinheiro</h3><div class=pay style="grid-template-columns:1fr 1fr"><button id=btnAbe onclick="modoContagem='abertura';contagemMexeu=false;montarContagem()">Abertura do caixa</button><button id=btnFec onclick="modoContagem='fechamento';contagemMexeu=false;montarContagem()">Fechamento do caixa</button></div><div id=contagem></div><p>Total contado: <b class=big id=totalContado>R$ 0,00</b></p>
-    <button class=btn onclick="conferir()">Conferir caixa</button><p id=conf></p></div>
-    <div class=card><h3>Vendas do dia</h3>${v.length ? v.map(x => `<p>${esc(x.produto)} — <b>${brl(x.valor)}</b> (${x.pag}) <button onclick="excluirItem('vendas',${db.vendas.indexOf(x)})" title="Excluir venda errada" style="border:0;background:#ffe3e3;border-radius:8px;padding:4px 8px">🗑 excluir</button></p>`).join('') : 'Nenhuma venda lançada.'}</div>`;
+    <button class="btn btn-blue" onclick="conferir()">Conferir caixa</button><p id=conf></p></div>
+    <div class=card><h3>Suprimentos / Complementos do dia</h3>${sups.length ? sups.map(x => `<div class=item-row><span>${esc(x.desc || 'Complemento de caixa')} — <b class=ok>+ ${brl(x.valor)}</b></span>${botoesAdmin('suprimentos', db.suprimentos.indexOf(x))}</div>`).join('') : 'Nenhum suprimento lançado neste dia.'}</div>
+    <div class=card><h3>Vendas do dia</h3>${v.length ? v.map(x => `<div class=item-row><span>${esc(x.produto)} — <b>${brl(x.valor)}</b> (${x.pag})</span>${botoesAdmin('vendas', db.vendas.indexOf(x))}</div>`).join('') : 'Nenhuma venda lançada.'}</div>`;
   }
   if (tab === 'venda') {
     h = `<div class=card><h2>Nova venda</h2><label>Produto</label><input id=prod list=plist placeholder="Nome ou código de barras" oninput="acharProduto(this.value)"><datalist id=plist>${[...db.produtos.map(p => p.nome), ...(db.memoria.prod || [])].filter((v, i, a) => a.indexOf(v) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist><div id=resultadosProduto></div>
@@ -371,23 +473,30 @@ function render() {
     <input id=descPct type=number step=.01 value=0 oninput="calcDesconto()"><p id=precoFinal></p>
     <div class=pay id=payVenda>${['pix', 'cartao', 'dinheiro'].map(p => `<button class="${pay === p ? 'on' : ''}" onclick="pay='${p}';marcarPay()">${p === 'cartao' ? 'Cartão' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}</div><br>
     <label>Cliente pagou com (para troco)</label><input id=pagou type=number step=.01 oninput="calcTroco()"><p id=troco></p>
-    <button type=button class=btn style="background:#1565c0" onclick="adicionarCarrinho()">➕ Adicionar produto à venda</button><div id=carrinhoLista></div>
+    <button type=button class="btn btn-blue" onclick="adicionarCarrinho()">➕ Adicionar produto à venda</button><div id=carrinhoLista></div>
     <h3>Pagamento dividido (opcional)</h3><p>Se pagou em duas formas, digite quanto foi em cada uma. Se foi uma forma só, deixe em branco e escolha acima.</p>
     <label>Quanto no Pix</label><input id=partePix type=number step=.01 oninput="calcTroco()"><label>Quanto no cartão</label><input id=parteCartao type=number step=.01 oninput="calcTroco()"><label>Quanto em dinheiro</label><input id=parteDinheiro type=number step=.01 oninput="calcTroco()"><p id=msgVenda style="font-weight:900"></p>
-    <button class=btn onclick="vender()">Fazer a venda</button></div>`;
+    <button class="btn btn-green" onclick="vender()">Fazer a venda</button></div>`;
   }
   if (tab === 'gastos') {
     const caixa = saldoCaixa();
     h = `<div class=card><h2>Novo gasto</h2><p>Dinheiro em caixa agora: <b class=big>${brl(caixa)}</b></p><label>Com o que foi gasto?</label><input id=desc list=mem-desc placeholder="Ex.: sacolas, ração, conserto..."><datalist id=mem-desc></datalist><label>Descrição detalhada</label><input id=det list=mem-det placeholder="Descreva o gasto"><datalist id=mem-det></datalist><label>Valor</label><input id=val type=number step=.01>
-    <button class=btn style="background:#d61f1f" onclick="lancar('gastos')">Lançar gasto</button><p id=msgGasto style="font-weight:900"></p></div><div class=card>${db.gastos.slice(-20).reverse().map(x => `<p>${x.data} — ${esc(x.desc)}${x.det ? ' (' + esc(x.det) + ')' : ''} <b>${brl(x.valor)}</b> <button onclick="excluirItem('gastos',${db.gastos.indexOf(x)})" style="border:0;background:#ffe3e3;border-radius:8px;padding:4px 8px">🗑</button></p>`).join('') || 'Nada lançado.'}</div>`;
+    <button class="btn btn-red" onclick="lancar('gastos')">Lançar gasto</button><p id=msgGasto style="font-weight:900"></p></div>
+    <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
+    <div class=card><h3>Últimos gastos</h3>${db.gastos.slice(-20).reverse().map(x => `<div class=item-row><span>${x.data} — ${esc(x.desc)}${x.det ? ' (' + esc(x.det) + ')' : ''} <b>${brl(x.valor)}</b></span>${botoesAdmin('gastos', db.gastos.indexOf(x))}</div>`).join('') || 'Nada lançado.'}</div>`;
   }
   if (tab === 'sangrias') {
     const caixa = saldoCaixa();
     h = `<div class=card><h2>Nova sangria</h2><p>Dinheiro em caixa agora: <b class=big>${brl(caixa)}</b></p><label>Motivo</label><input id=desc list=mem-sangria><datalist id=mem-sangria></datalist><label>Valor retirado</label><input id=val type=number step=.01>
-    <button class=btn style="background:#d61f1f" onclick="lancar('sangrias')">Fazer sangria</button><p id=msgSangria style="font-weight:900"></p><br><br><label>Complemento de caixa (colocar dinheiro)</label><input id=valorSuprimento type=text inputmode=decimal placeholder="Ex.: 100,00">
-    <button type=button class=btn style="background:#0a8a3a" onclick="suprimento()">Colocar complemento no caixa</button><p id=msgSuprimento style="font-weight:900"></p>
+    <button class="btn btn-red" onclick="lancar('sangrias')">Fazer sangria</button><p id=msgSangria style="font-weight:900"></p><br><br>
+    <label>Complemento de caixa (colocar dinheiro)</label><input id=valorSuprimento type=text inputmode=decimal placeholder="Ex.: 100,00">
+    <label>Motivo do complemento (opcional)</label><input id=descSuprimento type=text placeholder="Ex.: Troco, reforço de caixa...">
+    <button type=button class="btn btn-green" onclick="suprimento()">Colocar complemento no caixa</button><p id=msgSuprimento style="font-weight:900"></p><br>
     <label>Valor do boleto</label><input id=valorBoleto type=text inputmode=decimal placeholder="Ex.: 150,00">
-    <button type=button class=btn style="background:#1565c0" onclick="boleto()">Peguei para boleto</button><p id=msgBoleto style="font-weight:900"></p></div><div class=card>${db.sangrias.slice(-20).reverse().map(x => `<p>${x.data} — ${esc(x.desc)} <b>${brl(x.valor)}</b> <button onclick="excluirItem('sangrias',${db.sangrias.indexOf(x)})" style="border:0;background:#ffe3e3;border-radius:8px;padding:4px 8px">🗑</button></p>`).join('') || 'Nada lançado.'}</div>`;
+    <button type=button class="btn btn-blue" onclick="boleto()">Peguei para boleto</button><p id=msgBoleto style="font-weight:900"></p></div>
+    <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
+    <div class=card><h3>Últimos suprimentos (entradas em dinheiro)</h3>${db.suprimentos.slice(-20).reverse().map(x => `<div class=item-row><span>${x.data} — ${esc(x.desc || 'Complemento de caixa')} <b class=ok>+ ${brl(x.valor)}</b></span>${botoesAdmin('suprimentos', db.suprimentos.indexOf(x))}</div>`).join('') || 'Nenhum suprimento lançado.'}</div>
+    <div class=card><h3>Últimas sangrias e boletos</h3>${db.sangrias.slice(-20).reverse().map(x => `<div class=item-row><span>${x.data} — ${esc(x.desc)} <b class=bad>− ${brl(x.valor)}</b></span>${botoesAdmin('sangrias', db.sangrias.indexOf(x))}</div>`).join('') || 'Nada lançado.'}</div>`;
   }
   if (tab === 'resumo') {
     const meses = {};
@@ -398,7 +507,7 @@ function render() {
       meses[m].t += +v.valor || 0;
       if (meses[m][v.pag] !== undefined) meses[m][v.pag] += +v.valor || 0;
     });
-    h = `<div class=card><h2>Resumo mensal</h2><button type=button class=btn style="background:#1565c0;margin-bottom:10px" onclick="sincronizarSupa(false)">🔄 Atualizar do Supabase</button><table><tr><th>Mês</th><th>Total</th><th>Pix</th><th>Cartão</th><th>Dinheiro</th></tr>${Object.entries(meses).sort().map(([m, x]) => `<tr><td>${m}</td><td>${brl(x.t)}</td><td>${brl(x.pix)}</td><td>${brl(x.cartao)}</td><td>${brl(x.dinheiro)}</td></tr>`).join('')}</table></div>`;
+    h = `<div class=card><h2>Resumo mensal</h2><button type=button class="btn btn-blue" style="margin-bottom:10px" onclick="sincronizarSupa(false)">🔄 Atualizar do Supabase</button><table><tr><th>Mês</th><th>Total</th><th>Pix</th><th>Cartão</th><th>Dinheiro</th></tr>${Object.entries(meses).sort().map(([m, x]) => `<tr><td>${m}</td><td>${brl(x.t)}</td><td>${brl(x.pix)}</td><td>${brl(x.cartao)}</td><td>${brl(x.dinheiro)}</td></tr>`).join('')}</table></div>`;
   }
   if (tab === 'relatorio') {
     const dias = {};
@@ -425,7 +534,7 @@ function render() {
       else meses[m].sobra += dif;
     });
     h = `<div class=card><h2>Relatório de diferenças — só para você, Joel</h2>
-    <button type=button class=btn style="background:#1565c0;margin-bottom:10px" onclick="sincronizarSupa(false)">🔄 Atualizar do Supabase</button>
+    <button type=button class="btn btn-blue" style="margin-bottom:10px" onclick="sincronizarSupa(false)">🔄 Atualizar do Supabase</button>
     ${Object.entries(meses).sort().map(([m, x]) => {
       const liq = x.sobra - x.falta;
       return `<p><b>${m}</b><br>Faltou no mês: <span class=bad>${brl(x.falta)}</span><br>Sobrou no mês: <span class=ok>${brl(x.sobra)}</span><br>Abatendo um do outro: <b class="${liq >= 0 ? 'ok' : 'bad'}">${liq >= 0 ? 'Sobrou ' : 'Faltou '}${brl(Math.abs(liq))}</b></p>`;
@@ -434,31 +543,119 @@ function render() {
   }
   if (tab === 'conta') {
     h = `<div class=card><h2>Conta do caixa</h2>${sessaoCaixa
-      ? `<p class=ok>✓ Logado no banco de dados (${esc(meuPapel || 'autenticado')})</p><button type=button class=btn style="background:#1565c0;margin-bottom:10px" onclick="sincronizarSupa(false)">🔄 Sincronizar agora</button><button type=button class=btn style="background:#d61f1f" onclick="sairCaixa()">Sair</button>`
-      : `<label>E-mail</label><input id=emailCaixa type=email placeholder="jmracoess@gmail.com"><label>Senha</label><div style="display:flex;gap:8px"><input id=senhaCaixa type=password style="flex:1"><button type=button onclick="verSenha(this)" style="border-radius:12px;padding:0 14px;font-weight:900">👁 Mostrar</button></div><button type=button class=btn style="background:#1565c0" onclick="entrarCaixa()">Entrar</button><p id=msgLogin style="font-weight:900"></p><p>Administrador: Joel e Jacqueline. Colaborador: só tela de venda.</p>`}</div>`;
+      ? `<p class=ok>✓ Logado no banco de dados (${esc(meuPapel || 'autenticado')})</p><button type=button class="btn btn-blue" style="margin-bottom:10px" onclick="sincronizarSupa(false)">🔄 Sincronizar agora</button><button type=button class="btn btn-red" onclick="sairCaixa()">Sair</button>`
+      : `<label>E-mail</label><input id=emailCaixa type=email placeholder="jmracoess@gmail.com"><label>Senha</label><div style="display:flex;gap:8px"><input id=senhaCaixa type=password style="flex:1"><button type=button onclick="verSenha(this)" style="border-radius:12px;padding:0 14px;font-weight:900">👁 Mostrar</button></div><button type=button class="btn btn-blue" onclick="entrarCaixa()">Entrar</button><p id=msgLogin style="font-weight:900"></p><p>Administrador: Joel e Jacqueline. Colaborador: só tela de venda.</p>`}</div>`;
   }
   if (tab === 'manual') {
     h = `<div class=card><h2>Manual do caixa</h2>
     <h3>1. Abrir o caixa</h3><p>No Painel, toque em <b>Abertura do caixa</b> e conte as cédulas e moedas com os botões + e −. Fica salvo.</p>
-    <h3>2. Vender</h3><p>Toque em <b>Vender</b>, escreva o produto, quantidade e preço, escolha Pix, cartão ou dinheiro e aperte <b>Fazer a venda</b>. Tocou errado? Troque antes de apertar, nada apaga. Venda lançada errada: no Painel, em Vendas do dia, toque em 🗑 excluir.</p>
-    <h3>3. Gasto</h3><p>Toque em <b>Gastos</b>, escreva com o que foi gasto, descreva e lance o valor.</p>
-    <h3>4. Sangria e boleto</h3><p>Toque em <b>Sangrias</b>: o app mostra quanto tem em caixa. Para boleto, aperte <b>Peguei para boleto</b> e digite só o valor.</p>
+    <h3>2. Vender</h3><p>Toque em <b>Vender</b>, escreva o produto, quantidade e preço, escolha Pix, cartão ou dinheiro e aperte <b>Fazer a venda</b>. Tocou errado? Troque antes de apertar, nada apaga. Venda lançada errada: no Painel, o administrador pode retificar (✏️) ou excluir (🗑).</p>
+    <h3>3. Gasto</h3><p>Toque em <b>Gastos</b>, escreva com o que foi gasto, descreva e lance o valor. Só passa se houver dinheiro suficiente no caixa.</p>
+    <h3>4. Sangria, suprimento e boleto</h3><p>Toque em <b>Sangrias</b>: o app mostra quanto tem em caixa. Para colocar troco/reforço, use <b>Complemento de caixa</b>. O administrador pode retificar ou excluir qualquer lançamento (desde que não deixe o caixa negativo).</p>
     <h3>5. Fechar o caixa</h3><p>No Painel, digite o Pix da conta e o cartão da máquina. Toque em <b>Fechamento do caixa</b> e conte o dinheiro. Aperte <b>Conferir caixa</b>: ele diz se bateu, sobrou ou faltou. O contado vira abertura do dia seguinte.</p>
-    <h3>6. Resumo e Relatório</h3><p><b>Resumo</b> mostra o mês. <b>Relatório (Joel)</b> é só do administrador: quanto faltou e sobrou no mês, abatendo um do outro.</p>
-    <h3>Backup</h3><p><button class=btn onclick="backup()">Baixar backup dos dados</button></p><p><label>Restaurar um backup baixado</label><input type=file id=arqBackup accept=".json,application/json" onchange="restaurar(this)"></p>
-    <h3>Ver dias anteriores</h3><p>No <b>Painel</b>, toque no campo <b>Data</b> e escolha o dia que quer ver. O Painel mostra vendas, Pix, cartão, dinheiro, sangrias e gastos daquele dia. Na aba <b>Resumo</b> você vê o mês inteiro.</p>
-    <h3>Complemento de caixa</h3><p>Se faltar dinheiro em caixa, vá em <b>Sangrias</b>, digite o valor em <b>Complemento de caixa</b> e aperte o botão verde. Sangria, gasto e boleto maiores que o saldo são bloqueados.</p>
+    <h3>6. Resumo e Relatório</h3><p><b>Resumo</b> mostra o mês (somente vendas reais, sem inflar com suprimentos). <b>Relatório (Joel)</b> é só do administrador: quanto faltou e sobrou no mês, abatendo um do outro.</p>
+    <h3>Backup</h3><p><button class="btn btn-green" onclick="backup()">Baixar backup dos dados</button></p><p><label>Restaurar um backup baixado</label><input type=file id=arqBackup accept=".json,application/json" onchange="restaurar(this)"></p>
+    <h3>Ver dias anteriores</h3><p>No <b>Painel</b>, toque no campo <b>Data</b> e escolha o dia que quer ver. O Painel mostra vendas, suprimentos, saldo em caixa, sangrias e gastos daquele dia.</p>
     <h3>Dúvida comum</h3><p>As moedas da abertura não precisam ser as mesmas do fechamento. O app compara o total: abertura + vendas em dinheiro + complementos − sangria − gasto.</p></div>`;
   }
   if (tab === 'produtos') {
     h = `<div class=card><h2>Produto</h2><label>Nome</label><input id=pn><label>Código de barras</label><input id=pc><label>Preço</label><input id=pp type=number step=.01>
-    <button class=btn onclick="produto()">Salvar produto</button><p id=msgProduto style="font-weight:900"></p></div><div class=card>${db.produtos.map((p, i) => `<p>${esc(p.nome)} — <b>${brl(p.preco)}</b> <button type=button onclick="apagarProduto(${i})" style="background:#d61f1f;color:#fff;border:0;border-radius:8px;padding:4px 10px;font-weight:900">Apagar</button></p>`).join('') || 'Nenhum produto.'}</div>`;
+    <button class="btn btn-green" onclick="produto()">Salvar produto</button><p id=msgProduto style="font-weight:900"></p></div><div class=card>${db.produtos.map((p, i) => `<div class=item-row><span>${esc(p.nome)} — <b>${brl(p.preco)}</b></span>${ehAdmin() ? `<button type=button class="btn-mini btn-del" onclick="apagarProduto(${i})">🗑 Apagar</button>` : ''}</div>`).join('') || 'Nenhum produto.'}</div>`;
   }
   document.getElementById('app').innerHTML = h;
   encherMemoria();
   if (tab === 'painel') montarContagem();
   if (tab === 'venda') mostrarCarrinho();
   colorirDinheiro();
+}
+
+function abrirModalRetificar(k, i) {
+  if (!ehAdmin()) return;
+  const item = db[k] && db[k][i];
+  if (!item) return;
+  itemRetificando = { k, i };
+  const titulos = { vendas: 'Retificar venda', gastos: 'Retificar gasto', sangrias: 'Retificar sangria / boleto', suprimentos: 'Retificar suprimento' };
+  document.getElementById('modalRetTitulo').textContent = titulos[k] || 'Retificar lançamento';
+  document.getElementById('modalRetInfo').textContent = `Data: ${item.data} • Valor atual: ${brl(item.valor)}${k === 'vendas' ? ' (' + item.pag + ')' : ''}`;
+  document.getElementById('modalRetLabelDesc').textContent = k === 'vendas' ? 'Produto / Descrição' : 'Descrição / Motivo';
+  document.getElementById('modalRetDesc').value = k === 'vendas' ? (item.produto || '') : (item.desc || '');
+  const detWrap = document.getElementById('modalRetDetWrap');
+  if (k === 'gastos') {
+    detWrap.style.display = 'block';
+    document.getElementById('modalRetDet').value = item.det || '';
+  } else {
+    detWrap.style.display = 'none';
+    document.getElementById('modalRetDet').value = '';
+  }
+  document.getElementById('modalRetVal').value = Number(item.valor || 0).toFixed(2).replace('.', ',');
+  const m = document.getElementById('msgRetificar');
+  m.textContent = '';
+  document.getElementById('modalRetificar').classList.add('open');
+}
+
+function fecharModalRetificar() {
+  itemRetificando = null;
+  document.getElementById('modalRetificar').classList.remove('open');
+}
+
+function salvarRetificacao() {
+  if (!ehAdmin() || !itemRetificando) return;
+  const { k, i } = itemRetificando;
+  const item = db[k] && db[k][i];
+  if (!item) return fecharModalRetificar();
+
+  const novaDesc = document.getElementById('modalRetDesc').value.trim();
+  const novoDet = document.getElementById('modalRetDet').value.trim();
+  const novoVal = parseValorBR(document.getElementById('modalRetVal').value);
+  const m = document.getElementById('msgRetificar');
+
+  if (!novaDesc || novoVal <= 0) {
+    m.textContent = 'Preencha a descrição e um valor maior que zero.';
+    m.style.color = '#d61f1f';
+    return;
+  }
+
+  const valorAntigo = +item.valor || 0;
+  const saldoAtualDia = saldoCaixaData(item.data);
+  let saldoProjetado = saldoAtualDia;
+
+  if (k === 'suprimentos' || (k === 'vendas' && item.pag === 'dinheiro')) {
+    saldoProjetado = saldoAtualDia - valorAntigo + novoVal;
+  } else if (k === 'gastos' || k === 'sangrias') {
+    saldoProjetado = saldoAtualDia + valorAntigo - novoVal;
+  }
+
+  if (saldoProjetado < -0.001) {
+    m.textContent = `Bloqueado! Este ajuste deixaria o caixa de ${item.data} negativo (${brl(saldoProjetado)}). Ajuste ou exclua primeiro as saídas vinculadas.`;
+    m.style.color = '#d61f1f';
+    return;
+  }
+
+  if (!item.client_id) item.client_id = uid(k);
+  item.valor = novoVal;
+
+  if (k === 'vendas') {
+    item.produto = novaDesc;
+    item.preco = novoVal;
+    gravarLancamentoSupa({ client_id: item.client_id, tipo: 'venda', data: item.data, produto: item.produto, quantidade: item.qtd || 1, preco: item.preco, valor: item.valor, pagamento: item.pag });
+  } else if (k === 'gastos') {
+    item.desc = novaDesc;
+    item.det = novoDet;
+    gravarLancamentoSupa({ client_id: item.client_id, tipo: 'gasto', data: item.data, descricao: item.desc, detalhes: item.det, valor: item.valor });
+  } else if (k === 'sangrias') {
+    item.desc = novaDesc;
+    const tipoReal = item.tipo === 'boleto' || /^boleto$/i.test(novaDesc) ? 'boleto' : 'sangria';
+    item.tipo = tipoReal;
+    gravarLancamentoSupa({ client_id: item.client_id, tipo: tipoReal, data: item.data, descricao: item.desc, valor: item.valor });
+  } else if (k === 'suprimentos') {
+    item.desc = novaDesc;
+    gravarLancamentoSupa({ client_id: item.client_id, tipo: 'suprimento', data: item.data, descricao: item.desc, valor: item.valor });
+  }
+
+  save();
+  fecharModalRetificar();
+  render();
+  mostrarMsgAcao(`✓ Lançamento retificado com sucesso para ${brl(novoVal)}.`, '#0a8a3a');
 }
 
 function calcDesconto() {
@@ -495,13 +692,24 @@ function encherMemoria() {
 }
 
 function excluirItem(k, i) {
-  const item = db[k][i];
+  if (!ehAdmin()) return;
+  const item = db[k] && db[k][i];
   if (!item) return;
-  if (!confirm('Excluir este lançamento?')) return;
+
+  if (k === 'suprimentos' || (k === 'vendas' && item.pag === 'dinheiro')) {
+    const saldoProjetado = saldoCaixaData(item.data) - (+item.valor || 0);
+    if (saldoProjetado < -0.001) {
+      mostrarMsgAcao(`Bloqueado! Excluir esta entrada (${brl(item.valor)}) deixaria o caixa de ${item.data} negativo (${brl(saldoProjetado)}). Exclua ou retifique primeiro a sangria/boleto/gasto vinculada.`, '#d61f1f');
+      return;
+    }
+  }
+
+  if (!confirm(`Excluir este lançamento (${brl(item.valor)})?`)) return;
   if (item.client_id) excluirLancamentoSupa(item.client_id);
   db[k].splice(i, 1);
   save();
   render();
+  mostrarMsgAcao('✓ Lançamento excluído.', '#0a8a3a');
 }
 
 function marcarPay() {
@@ -623,7 +831,7 @@ function mostrarCarrinho() {
   if (!d) return;
   const total = carrinho.reduce((a, x) => a + x.valor, 0);
   d.innerHTML = carrinho.length
-    ? '<h3>Produtos desta venda</h3>' + carrinho.map((x, i) => `<p>${esc(x.produto)} — ${x.qtd} × ${brl(x.preco)} = <b>${brl(x.valor)}</b> <button type=button onclick="carrinho.splice(${i},1);mostrarCarrinho();calcTroco()" style="background:#d61f1f;color:#fff;border:0;border-radius:8px;padding:4px 10px;font-weight:900">Tirar</button></p>`).join('') + `<p>Total da venda: <b class=big>${brl(total)}</b></p>`
+    ? '<h3>Produtos desta venda</h3>' + carrinho.map((x, i) => `<p>${esc(x.produto)} — ${x.qtd} × ${brl(x.preco)} = <b>${brl(x.valor)}</b> <button type=button class="btn-mini btn-del" onclick="carrinho.splice(${i},1);mostrarCarrinho();calcTroco()">Tirar</button></p>`).join('') + `<p>Total da venda: <b class=big>${brl(total)}</b></p>`
     : '';
 }
 
@@ -751,8 +959,10 @@ function lancar(k) {
 
 function suprimento() {
   const c = document.getElementById('valorSuprimento');
+  const d = document.getElementById('descSuprimento');
   const m = document.getElementById('msgSuprimento');
   const v = parseValorBR(c ? c.value : '');
+  const descTxt = (d && d.value.trim()) ? d.value.trim() : 'Complemento de caixa';
   if (v <= 0) {
     if (m) {
       m.textContent = 'Digite o valor do complemento.';
@@ -761,8 +971,8 @@ function suprimento() {
     return;
   }
   const cid = uid('suprimento');
-  db.suprimentos.push({ client_id: cid, data, desc: 'Complemento de caixa', valor: v });
-  gravarLancamentoSupa({ client_id: cid, tipo: 'suprimento', data, descricao: 'Complemento de caixa', valor: v });
+  db.suprimentos.push({ client_id: cid, data, desc: descTxt, valor: v });
+  gravarLancamentoSupa({ client_id: cid, tipo: 'suprimento', data, descricao: descTxt, valor: v });
   save();
   render();
   const mm = document.getElementById('msgSuprimento');
@@ -854,6 +1064,7 @@ async function produto() {
 }
 
 async function apagarProduto(i) {
+  if (!ehAdmin()) return;
   const p = db.produtos[i];
   if (!p) return;
   if (!confirm('Apagar o produto "' + p.nome + '"?')) return;
