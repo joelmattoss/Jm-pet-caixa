@@ -453,25 +453,40 @@ function quebrarItensVenda(vendaObj) {
 }
 
 function abrirSacoParaGranel() {
-  if (!exigirOnlineLogado('msgVenda')) return;
   let nome = '';
   if (tipoDesc === 'granel') {
-    if (_granelItemAtual) nome = _granelItemAtual.nome;
-    else nome = ((document.getElementById('granelNome') || {}).value || '').replace(/^#\d{2}\s+/, '').replace(/\s*\(20000000\d{2}\)\s*$/, '').trim();
+    if (_granelItemAtual && _granelItemAtual.nome) nome = _granelItemAtual.nome;
+    else {
+      const rawNome = ((document.getElementById('granelNome') || {}).value || '').trim();
+      const rawBusca = ((document.getElementById('granelBusca') || {}).value || '').trim();
+      const codNorm = typeof normalizarCodigoGranel === 'function' ? normalizarCodigoGranel(rawBusca || rawNome) : null;
+      if (codNorm && typeof listarRacoesGranel === 'function') {
+        const achado = listarRacoesGranel().find(p => String(p.codigo).trim() === codNorm);
+        if (achado) {
+          _granelItemAtual = achado;
+          nome = achado.nome;
+        }
+      }
+      if (!nome) nome = rawNome.replace(/^#\d{2}\s+/, '').replace(/\s*\(20000000\d{2}\)\s*$/, '').trim();
+    }
   } else {
     nome = ((document.getElementById('prod') || {}).value || '').trim();
   }
+
   const m = document.getElementById('msgVenda');
   if (!nome) {
     if (m) {
-      m.textContent = '🔴 Digite ou selecione a ração/produto antes de clicar em "Abrir saco p/ granel".';
+      m.textContent = '🔴 Digite ou selecione a ração/produto (ex.: 01 ou nome) antes de clicar em "Abrir saco p/ granel".';
       m.style.color = '#d61f1f';
+      m.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     return;
   }
+
   const estAntes = getEstoqueAtual(nome);
   const estDepois = Math.max(0, estAntes - 1);
   if (!confirm(`Abrir 1 saco de "${nome}" para venda a granel?\nEstoque na prateleira: ${estAntes} → ${estDepois}\n(Não movimenta dinheiro no caixa; entra na saída/reposição do mês.)`)) return;
+
   setEstoqueAtual(nome, estDepois);
   db.sacosAbertos = Array.isArray(db.sacosAbertos) ? db.sacosAbertos : [];
   db.sacosAbertos.push({
@@ -483,11 +498,36 @@ function abrirSacoParaGranel() {
     qtd: 1
   });
   save();
-  if (m) {
-    m.textContent = `📦 Saco aberto: 1x ${nome} (estoque: ${estAntes} → ${estDepois}). Registrado para reposição sem alterar o caixa.`;
-    m.style.color = '#1565c0';
+
+  if (sessaoCaixa && navigator.onLine) {
+    gravarLancamentoSupa({
+      client_id: 'saco_' + lojaAtual + '_' + Date.now(),
+      tipo: 'suprimento',
+      data,
+      descricao: 'ABERTURA_SACO: ' + nome,
+      detalhes: 'Baixa de estoque -1 saco (sem impacto financeiro)',
+      quantidade: 1,
+      preco: 0,
+      valor: 0,
+      pagamento: null
+    }).catch(() => {});
   }
+
+  if (typeof registrarUndo === 'function') {
+    registrarUndo({
+      tipo: 'abrir_saco',
+      produto: nome,
+      data,
+      resumo: `Abertura de saco: ${nome} (${estAntes} → ${estDepois})`
+    });
+  }
+
   render();
+  const mPos = document.getElementById('msgVenda') || document.getElementById('msgAcao');
+  if (mPos) {
+    mPos.textContent = `📦 Saco aberto: 1x ${nome} (estoque: ${estAntes} → ${estDepois}). Registrado para reposição sem alterar o caixa.`;
+    mPos.style.color = '#1565c0';
+  }
 }
 
 function desfazerSacoAberto(id) {
