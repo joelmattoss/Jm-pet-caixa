@@ -104,6 +104,9 @@ button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
 .busca-dropdown button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid #f2f2f2;background:#fff;cursor:pointer;font-size:14px}
 .busca-dropdown button:hover{background:#fff1e6}
 .busca-dropdown button:last-child{border-bottom:0}
+.apres-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#f3f4f6;border:1px solid #d1d5db;color:#111;font-size:12px;font-weight:800;margin-left:6px}
+.apres-locked{background:#fff3e0;border-color:#ff7a00;color:#8a3b00}
+.apres-dup{background:#ffe3e3;border-color:#d61f1f;color:#b71c1c}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 </head>
@@ -797,11 +800,18 @@ function adicionarItemPedidoFornecedor() {
     mes: mesRank,
     loja: lojaAtual,
     fornecedor: forn || 'Sem fornecedor',
-    nome: nome
+    nome: nomeComApres,
+    apresentacao: apresDigitada,
+    produtoId: idDigitado
   });
-  definirFornecedorProduto(nome, forn || 'Sem fornecedor');
-  setEstoqueAtual(nome, est);
-  setMetaEstoque(nome, meta);
+  const apresDigitada = ((document.getElementById('addPedApres') || {}).value || '').trim();
+  const idDigitado = ((document.getElementById('addPedId') || {}).value || '').trim();
+  const nomeComApres = (apresDigitada && !semAcento(nome).includes(semAcento(apresDigitada))) ? `${nome} [${apresDigitada}]` : nome;
+  const prodMatch = (db.produtos || []).find(p => (idDigitado && String(p.id) === idDigitado) || semAcento(p.nome) === semAcento(nome));
+  if (prodMatch && apresDigitada) prodMatch.apresentacao = apresDigitada;
+  definirFornecedorProduto(nomeComApres, forn || 'Sem fornecedor');
+  setEstoqueAtual(nomeComApres, est);
+  setMetaEstoque(nomeComApres, meta);
   save();
   render();
   const m2 = document.getElementById('msgAddPed');
@@ -1843,7 +1853,7 @@ async function sincronizarSupa(silencioso) {
 
     const lojaFiltro = '&loja=eq.' + encodeURIComponent(lojaAtual);
     const [rProd, rLanc, rCont, rConf, rAud, rLojas] = await Promise.all([
-      supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque,ativo&order=nome.asc&limit=1000', { method: 'GET' }),
+      supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque,apresentacao,ativo&order=nome.asc&limit=1000', { method: 'GET' }),
       supaFetch('/rest/v1/caixa_lancamentos?select=*&order=data.asc,id.asc&limit=2000' + lojaFiltro, { method: 'GET' }),
       supaFetch('/rest/v1/caixa_contagens?select=*&limit=1000' + lojaFiltro, { method: 'GET' }),
       supaFetch('/rest/v1/caixa_conferencias?select=*&limit=500' + lojaFiltro, { method: 'GET' }).catch(() => ({ ok: false })),
@@ -1893,7 +1903,8 @@ async function sincronizarSupa(silencioso) {
         nome: p.nome,
         codigo: p.codigo_barras || '',
         preco: +p.preco_venda || 0,
-        estoqueBanco: p.estoque
+        estoqueBanco: p.estoque,
+        apresentacao: p.apresentacao || ''
       }));
       db.produtosCatalogo = db.produtos.slice();
       prods.forEach(p => {
@@ -2246,8 +2257,16 @@ function render() {
           <div><label>Fornecedor</label><select id=addPedForn>${todosNomesForn.map(fn => `<option value="${esc(fn)}">${esc(fn)}</option>`).join('')}</select></div>
           <div>
             <label>Produto / Ração (banco)</label>
-            <input id=addPedNome type=text autocomplete="off" spellcheck="true" lang="pt-BR" placeholder="Digite P, PE, PER ou nome..." oninput="buscarProdutoPedidoBanco(this.value)" onfocus="buscarProdutoPedidoBanco(this.value)">
+            <input id=addPedNome type=text autocomplete="off" spellcheck="true" lang="pt-BR" placeholder="Digite Bister, 56, 21, 310..." oninput="buscarProdutoPedidoBanco(this.value)" onfocus="buscarProdutoPedidoBanco(this.value)">
             <div id=addPedResultados></div>
+          </div>
+          <div>
+            <label>Apresentação (ex.: 14 kg / 23 kg / Granel)</label>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input id=addPedApres type=text autocomplete="off" spellcheck="true" lang="pt-BR" style="background:#fff;font-weight:700;margin:0" placeholder="Ex.: 14 kg, 23 kg, Granel">
+              <button type=button class="btn-mini btn-green" style="height:48px;padding:0 12px;border-radius:12px;white-space:nowrap" onclick="salvarApresentacaoBanco()" title="Salvar apresentação no banco de dados">💾 Apres.</button>
+            </div>
+            <input id=addPedId type=hidden>
           </div>
           <div><label>Estoque agora</label><input id=addPedEst type=number min=0 value=0></div>
           <div><label>Meta (opcional)</label><input id=addPedMeta type=number min=0 value=0></div>
@@ -2275,7 +2294,7 @@ function render() {
             const nomeSafe = String(it.nome).replace(/'/g, '');
             const destinoTxt = meta <= 0 ? '<span style="color:#666">Só estoque</span>' : (pedir > 0 ? `<b class="bad">Pedido: ${pedir} un</b>` : '<b class="ok">✓ OK</b>');
             return `<tr>
-              <td>${esc(it.nome)}${seloBanco} ${btnRem}</td>
+              <td>${esc(it.nome)}${badgeApresentacaoHtml(vinculo || it)}${seloBanco} ${btnRem}</td>
               <td><select class="sel-sm" onchange="definirFornecedorProduto('${nomeSafe}', this.value)">${todosNomesForn.map(fn => `<option value="${esc(fn)}" ${fornAtual === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
               <td><input class="input-sm" type=number min=0 value="${est}" onchange="setEstoqueAtual('${nomeSafe}', this.value);render()"></td>
               <td><input class="input-sm" type=number min=0 value="${meta}" onchange="setMetaEstoque('${nomeSafe}', this.value);render()"></td>
@@ -2295,7 +2314,7 @@ function render() {
       </div>
       ${Object.keys(itensPedidoPorForn).length ? Object.entries(itensPedidoPorForn).map(([forn, arr], idxF) => {
         const texto = `PEDIDO — ${lojaAtual} (${mesRank})\nFornecedor: ${forn}\n\n` +
-          arr.map(x => `• ${x.nome}: pedir ${x.pedir} un (estoque: ${x.est}, meta: ${x.meta})`).join('\n');
+          arr.map(x => `• ${x.nome}${x.apresentacao ? ' [' + x.apresentacao + ']' : ''}${x.id ? ' (ID ' + x.id + ')' : ''}: pedir ${x.pedir} un (estoque: ${x.est}, meta: ${x.meta})`).join('\n');
         const idTxt = 'pedidoTxt_' + idxF;
         const fornEscJs = String(forn).replace(/'/g, "\\'");
         return `<div class="forn-card">
@@ -3529,6 +3548,35 @@ document.addEventListener('input', e => {
   }
 });
 
+function chaveIdentidadeProduto(nomeProd, apresentacao, idProd) {
+  const n = semAcento(nomeProd);
+  const a = semAcento(apresentacao || '');
+  if (idProd !== undefined && idProd !== null && String(idProd) !== '') {
+    return `${lojaAtual || LOJA_PADRAO}|id:${String(idProd)}|${n}|${a}`;
+  }
+  return chaveEstLoja(nomeProd) + (a ? '|' + a : '');
+}
+
+function detectarApresentacaoDuplicada(prodObj) {
+  if (!prodObj || !prodObj.apresentacao) return false;
+  const n = semAcento(prodObj.nome);
+  const a = semAcento(prodObj.apresentacao);
+  const mesmos = (db.produtos || []).filter(p => semAcento(p.nome) === n && semAcento(p.apresentacao || '') === a);
+  return mesmos.length > 1;
+}
+
+function badgeApresentacaoHtml(prodObj) {
+  const apres = (prodObj && prodObj.apresentacao) ? String(prodObj.apresentacao).trim() : '';
+  const idTxt = (prodObj && prodObj.id !== undefined && prodObj.id !== null) ? `ID ${prodObj.id}` : 'local';
+  const dup = detectarApresentacaoDuplicada(prodObj);
+  if (!apres) {
+    return `<span class="apres-chip">🔒 ${esc(idTxt)} • sem apresentação</span>`;
+  }
+  const cls = dup ? 'apres-chip apres-dup' : 'apres-chip apres-locked';
+  const aviso = dup ? ' ⚠️ duplicada' : ' (travada)';
+  return `<span class="${cls}" title="Apresentação travada para diferenciar peso/variação">🔒 ${esc(idTxt)} • ${esc(apres)}${aviso}</span>`;
+}
+
 let _buscaPedTimer = null;
 async function buscarProdutoPedidoBanco(termo) {
   const box = document.getElementById('addPedResultados');
@@ -3556,7 +3604,10 @@ async function buscarProdutoPedidoBanco(termo) {
     }
     box.innerHTML = `<div class="busca-dropdown">${lista.slice(0, 15).map(p => {
       const nomeEsc = String(p.nome || '').replace(/'/g, '');
-      return `<button type=button onclick="selecionarProdutoPedidoBanco('${nomeEsc}', ${Number(p.estoqueBanco ?? getEstoqueAtual(p.nome) ?? 0)})"><b>${esc(p.nome)}</b>${p.codigo ? ' <small style="color:#666">(' + esc(p.codigo) + ')</small>' : ''} <small class="ok">• Estoque banco: ${p.estoqueBanco ?? getEstoqueAtual(p.nome)}</small></button>`;
+      const apresTxt = String(p.apresentacao || '').trim();
+      const idTxt = (p.id !== undefined && p.id !== null) ? `ID ${p.id}` : '';
+      const dup = detectarApresentacaoDuplicada(p);
+      return `<button type=button onclick="selecionarProdutoPedidoBanco('${nomeEsc}', ${Number(p.estoqueBanco ?? getEstoqueAtual(p.nome) ?? 0)}, '${String(apresTxt).replace(/'/g, '')}', '${String(p.id ?? '')}')"><b>${esc(p.nome)}</b>${badgeApresentacaoHtml(p)}${p.codigo ? ' <small style="color:#666">(' + esc(p.codigo) + ')</small>' : ''} <small class="ok">• Estoque: ${p.estoqueBanco ?? getEstoqueAtual(p.nome)}</small>${dup ? ' <span class="bad">CONFLITO</span>' : ''}</button>`;
     }).join('')}</div>`;
   }
 
@@ -3570,7 +3621,7 @@ async function buscarProdutoPedidoBanco(termo) {
         const filtro = /^\d{8,}$/.test(t)
           ? 'codigo_barras=eq.' + encodeURIComponent(t)
           : 'nome=ilike.' + encodeURIComponent(t + '%');
-        let r = await supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque&limit=20&' + filtro, { method: 'GET' });
+        let r = await supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque,apresentacao&limit=20&' + filtro, { method: 'GET' });
         let rem = r.ok ? await r.json() : [];
         if ((!Array.isArray(rem) || !rem.length) && !/^\d{8,}$/.test(t)) {
           r = await supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque&limit=20&nome=ilike.*' + encodeURIComponent(t) + '*', { method: 'GET' });
@@ -3592,18 +3643,64 @@ async function buscarProdutoPedidoBanco(termo) {
   }
 }
 
-function selecionarProdutoPedidoBanco(nome, estBanco) {
+function selecionarProdutoPedidoBanco(nome, estBanco, apres, idProd) {
   const inp = document.getElementById('addPedNome');
   const estInp = document.getElementById('addPedEst');
+  const apresInp = document.getElementById('addPedApres');
+  const idInp = document.getElementById('addPedId');
   const box = document.getElementById('addPedResultados');
   if (inp) {
     inp.value = nome;
     checarOrtografiaCampo(inp);
   }
+  if (apresInp) {
+    apresInp.value = apres || '';
+    apresInp.readOnly = false;
+    apresInp.style.background = '#fff';
+    checarOrtografiaCampo(apresInp);
+  }
+  if (idInp) idInp.value = idProd || '';
   if (estInp && (estBanco !== undefined && estBanco !== null)) {
     estInp.value = Math.max(0, Number(estBanco) || 0);
   }
   if (box) box.innerHTML = '';
+}
+
+async function salvarApresentacaoBanco() {
+  if (!ehAdmin()) return;
+  const idInp = document.getElementById('addPedId');
+  const nomeInp = document.getElementById('addPedNome');
+  const apresInp = document.getElementById('addPedApres');
+  const msg = document.getElementById('msgAddPed');
+  const idProd = idInp ? String(idInp.value || '').trim() : '';
+  const nome = nomeInp ? String(nomeInp.value || '').trim() : '';
+  const apres = apresInp ? String(apresInp.value || '').trim() : '';
+
+  if (!apres) {
+    if (msg) { msg.textContent = 'Informe a apresentação (ex.: 14 kg, 23 kg ou Granel).'; msg.style.color = '#d61f1f'; }
+    return;
+  }
+
+  // Atualiza cache local imediatamente
+  const alvo = (db.produtos || []).find(p => (idProd && String(p.id) === idProd) || semAcento(p.nome) === semAcento(nome));
+  if (alvo) alvo.apresentacao = apres;
+  save();
+
+  if (!idProd) {
+    if (msg) { msg.textContent = '✓ Apresentação salva localmente (selecione um item do banco para gravar no Supabase).'; msg.style.color = '#ef6c00'; }
+    return;
+  }
+
+  if (!exigirOnlineLogado('msgAddPed')) return;
+  if (msg) { msg.textContent = 'Salvando apresentação no banco...'; msg.style.color = '#1565c0'; }
+  const res = await atualizarProdutoSupa(idProd, { apresentacao: apres });
+  if (res.ok) {
+    if (msg) { msg.textContent = `✓ Apresentação "${apres}" salva no banco (ID ${idProd}).`; msg.style.color = '#0a8a3a'; }
+    sincronizarSupa(true);
+  } else if (msg) {
+    msg.textContent = '🔴 Erro ao salvar apresentação no banco: ' + res.msg;
+    msg.style.color = '#d61f1f';
+  }
 }
 
 new MutationObserver(() => colorirDinheiro()).observe(document.body, { childList: true, subtree: true });
