@@ -107,6 +107,44 @@ button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
 .apres-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#f3f4f6;border:1px solid #d1d5db;color:#111;font-size:12px;font-weight:800;margin-left:6px}
 .apres-locked{background:#fff3e0;border-color:#ff7a00;color:#8a3b00}
 .apres-dup{background:#ffe3e3;border-color:#d61f1f;color:#b71c1c}
+/* === V20: refinamento de layout e responsividade === */
+body{line-height:1.4}
+main#app{min-width:0}
+.big,table,.rank-row b,.item-row b{font-variant-numeric:tabular-nums}
+.lab{color:#555}
+.grid>div{min-width:0}
+.grid-kpi{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.grid-kpi .big{font-size:clamp(19px,5vw,24px);overflow-wrap:anywhere}
+.grid-add{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.campo-largo{grid-column:1/-1}
+nav#nav button{flex:1 0 auto}
+.btn-mini{white-space:nowrap}
+.acoes{display:inline-flex;gap:6px;flex-wrap:wrap}
+.acoes .btn-mini{margin:0}
+.item-row>span:first-child{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.rank-row>span{min-width:0;overflow-wrap:anywhere}
+.table-wrap{overflow-x:auto}
+.busca-dropdown{max-height:min(320px,50vh);margin:-6px 0 12px}
+.busca-dropdown button{min-height:52px;line-height:1.35;overflow-wrap:anywhere;color:#161616}
+.busca-dropdown .apres-chip{white-space:normal}
+.modal-box{max-height:calc(100vh - 28px);overflow-y:auto}
+#app table select.sel-sm{max-width:100%}
+input:focus,select:focus,textarea:focus{border-color:var(--brand)}
+@media(min-width:1024px){nav#nav button{flex:0 0 auto}}
+@media(max-width:760px){
+  .tab-resp thead{display:none}
+  .tab-resp,.tab-resp tbody,.tab-resp tr,.tab-resp td{display:block;width:100%}
+  .tab-resp tr{border:1px solid #eee;border-radius:12px;padding:8px 10px;margin:8px 0}
+  .tab-resp td{display:flex;justify-content:space-between;align-items:center;gap:10px;border:0;padding:5px 0;flex-wrap:wrap}
+  .tab-resp td::before{content:attr(data-label);color:#555;font-size:13px;font-weight:800}
+  .tab-resp td:first-child{display:block}
+  .tab-resp td:first-child::before{content:none}
+  .tab-resp .input-sm{width:120px!important}
+  .tab-resp .sel-sm{max-width:220px}
+}
+@media(max-width:420px){.card{margin:10px 0;padding:13px}main#app{padding:10px}.pay{gap:5px}.pay button{padding:10px 4px;font-size:15px}}
+header .saudacao-bar b{font-size:inherit;color:inherit}
+@media(min-width:760px){.campo-apres{grid-column:span 2}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 </head>
@@ -219,7 +257,7 @@ function parseValorBR(v) {
   return parseFloat(v) || 0;
 }
 function esc(v) {
-  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 const DEFAULT_DB = {
@@ -283,7 +321,12 @@ let _refreshPromise = null;
 let ultimoHashRemoto = '';
 let renderPendente = false;
 let itemRetificando = null;
-let prodEditandoIdx = null;
+let prodEditandoRef = null;
+let diaReferencia = hojeLocal();
+let resincronizar = false;
+const PREFIXO_SACO = 'ABERTURA_SACO: ';
+const CAMPOS_TEXTO = /^(desc|det|descSuprimento|addPedNome|addPedApres|pn|modalProdNome|modalRetDesc|modalRetDet|novoFornNome|fornNome_\d+|novaLojaNome|novaLojaEnd)$/;
+const SIGLAS_VALIDAS = new Set(['und', 'unds', 'pct', 'pcts', 'pcte', 'kgs', 'grs', 'mls', 'cxs', 'pet', 'dvd', 'jm']);
 let lojaAtual = localStorage.getItem('caixa-loja') || LOJA_PADRAO;
 let minhaLojaFixa = localStorage.getItem('caixa-loja-fixa') || '';
 let supaRtClient = null;
@@ -329,47 +372,48 @@ function chaveEstLoja(nomeProd) {
   return (lojaAtual || LOJA_PADRAO) + '|' + semAcento(nomeProd);
 }
 
-function getEstoqueAtual(nomeProd) {
-  const k = chaveEstLoja(nomeProd);
-  const v = db.estoqueLoja && db.estoqueLoja[k];
+function getEstoqueAtual(ref) {
+  const v = lerPorProduto(db.estoqueLoja || {}, ref);
   return (v !== undefined && v !== null && v !== '') ? Number(v) : 0;
 }
 
-function setEstoqueAtual(nomeProd, val) {
+function setEstoqueAtual(ref, val) {
   db.estoqueLoja = db.estoqueLoja || {};
-  db.estoqueLoja[chaveEstLoja(nomeProd)] = Math.max(0, Number(val) || 0);
+  db.estoqueLoja[chaveProduto(ref)] = Math.max(0, Number(val) || 0);
   save();
 }
 
-function getMetaEstoque(nomeProd) {
-  const k = chaveEstLoja(nomeProd);
-  const v = db.metasLoja && db.metasLoja[k];
+function getMetaEstoque(ref) {
+  const v = lerPorProduto(db.metasLoja || {}, ref);
   return (v !== undefined && v !== null && v !== '') ? Number(v) : 0;
 }
 
-function setMetaEstoque(nomeProd, val) {
+function setMetaEstoque(ref, val) {
   db.metasLoja = db.metasLoja || {};
-  db.metasLoja[chaveEstLoja(nomeProd)] = Math.max(0, Number(val) || 0);
+  db.metasLoja[chaveProduto(ref)] = Math.max(0, Number(val) || 0);
   save();
 }
 
-function detectarFornecedor(nomeProd) {
-  const k = semAcento(nomeProd);
-  if (db.prodFornecedor && db.prodFornecedor[k]) return db.prodFornecedor[k];
+function detectarFornecedor(ref) {
+  const p = resolverProduto(ref).prod;
+  const mapa = db.prodFornecedor || {};
+  if (p && temId(p) && mapa['id:' + p.id]) return mapa['id:' + p.id];
+  const k = semAcento(p ? p.nome : ref);
+  if (mapa[k]) return mapa[k];
   const lista = Array.isArray(db.fornecedores) ? db.fornecedores : [];
-  for (let i = 0; i < lista.length; i++) {
-    const f = lista[i];
-    const palavras = String(f.palavras || '').split(',').map(p => semAcento(p)).filter(Boolean);
+  for (const f of lista) {
+    const palavras = String(f.palavras || '').split(',').map(x => semAcento(x)).filter(Boolean);
     if (palavras.some(pw => k.includes(pw))) return f.nome;
   }
   return 'Sem fornecedor';
 }
 
-function definirFornecedorProduto(nomeProd, forn) {
+function definirFornecedorProduto(ref, forn) {
   db.prodFornecedor = db.prodFornecedor || {};
-  const k = semAcento(nomeProd);
-  if (!forn || forn === 'Sem fornecedor') delete db.prodFornecedor[k];
-  else db.prodFornecedor[k] = forn;
+  const p = resolverProduto(ref).prod;
+  const k = (p && temId(p)) ? 'id:' + p.id : semAcento(ref);
+  // 'Sem fornecedor' fica gravado para a palavra-chave não reclassificar o item
+  db.prodFornecedor[k] = forn || 'Sem fornecedor';
   save();
   render();
 }
@@ -432,125 +476,83 @@ function excluirFornecedor(idx) {
 function quebrarItensVenda(vendaObj) {
   const texto = String(vendaObj.produto || 'Venda').trim();
   const partes = texto.split(/\s+\+\s+/).map(s => s.trim()).filter(Boolean);
-  if (!partes.length) return [{ nome: texto, qtd: +vendaObj.qtd || 1, valor: +vendaObj.valor || 0, ehGranel: false }];
-  const itens = partes.map(raw => {
-    const ehGranel = /^#\d{2}\s+/.test(raw) || /\bkg\b/i.test(raw);
+  // pagamento dividido gera uma linha por forma: cada linha conta só a sua fração
+  const total = +vendaObj.preco || 0;
+  const valor = +vendaObj.valor || 0;
+  const fracao = (total > 0 && valor < total - 0.005) ? valor / total : 1;
+  const itens = (partes.length ? partes : [texto]).map(raw => {
+    const mKg = raw.match(/\(([0-9.]+)\s*kg\s*@\s*R\$\s*([0-9.,]+)\/kg\)/i);
+    const ehGranel = /^#\d{2}\s+/.test(raw) || !!mKg;
     let qtd = 1;
-    let precoUnit = 0;
-    const mKg = raw.match(/\(([0-9.,]+)\s*kg\s*@\s*R\$\s*([0-9.,]+)\/kg\)/i);
-    if (mKg) {
-      qtd = parseValorBR(mKg[1]);
-      precoUnit = parseValorBR(mKg[2]);
-    } else {
-      const mQ = raw.match(/\(([0-9.,]+)x\)\s*$/i);
-      if (mQ) qtd = parseValorBR(mQ[1]) || 1;
+    if (mKg) qtd = parseFloat(mKg[1]) || 0;
+    else {
+      const mQ = raw.match(/\(([0-9.]+)x\)\s*$/i);
+      if (mQ) qtd = parseFloat(mQ[1]) || 1;
+      else if (partes.length <= 1) qtd = +vendaObj.qtd || 1;
     }
-    const nomeLimpo = raw
-      .replace(/\s*\([0-9.,]+\s*kg\s*@\s*R\$\s*[0-9.,]+\/kg\)/gi, '')
-      .replace(/\s*\([0-9.,]+x\)\s*$/gi, '')
+    const nome = raw
+      .replace(/\s*\([0-9.]+\s*kg\s*@\s*R\$\s*[0-9.,]+\/kg\)/gi, '')
+      .replace(/\s*\([0-9.]+x\)\s*$/gi, '')
       .trim();
-    const estValor = (mKg && precoUnit > 0) ? +(qtd * precoUnit).toFixed(2) : 0;
-    return { raw, nome: nomeLimpo || raw, qtd, ehGranel, estValor };
+    const estValor = mKg ? +(qtd * parseValorBR(mKg[2])).toFixed(2) * fracao : 0;
+    return { raw, nome: nome || raw, qtd: qtd * fracao, qtdCheia: qtd, ehGranel, estValor };
   });
-  if (itens.length === 1) {
-    itens[0].estValor = +vendaObj.valor || 0;
-  } else {
-    const somaEst = itens.reduce((a, x) => a + x.estValor, 0);
-    if (somaEst <= 0) {
-      const parteIgual = (+vendaObj.valor || 0) / itens.length;
-      itens.forEach(x => { x.estValor = parteIgual; });
-    }
+  if (itens.length === 1) itens[0].estValor = valor;
+  else {
+    const conhecido = itens.reduce((a, x) => a + x.estValor, 0);
+    const semPreco = itens.filter(x => !x.estValor);
+    const resto = Math.max(0, valor - conhecido);
+    semPreco.forEach(x => { x.estValor = resto / semPreco.length; });
   }
   return itens;
 }
 
 function abrirSacoParaGranel() {
-  let nome = '';
+  let ref = '';
   if (tipoDesc === 'granel') {
-    if (_granelItemAtual && _granelItemAtual.nome) nome = _granelItemAtual.nome;
+    if (_granelItemAtual) ref = refDe(_granelItemAtual);
     else {
-      const rawNome = ((document.getElementById('granelNome') || {}).value || '').trim();
-      const rawBusca = ((document.getElementById('granelBusca') || {}).value || '').trim();
-      const codNorm = typeof normalizarCodigoGranel === 'function' ? normalizarCodigoGranel(rawBusca || rawNome) : null;
-      if (codNorm && typeof listarRacoesGranel === 'function') {
-        const achado = listarRacoesGranel().find(p => String(p.codigo).trim() === codNorm);
-        if (achado) {
-          _granelItemAtual = achado;
-          nome = achado.nome;
-        }
-      }
-      if (!nome) nome = rawNome.replace(/^#\d{2}\s+/, '').replace(/\s*\(20000000\d{2}\)\s*$/, '').trim();
+      const digitado = ((document.getElementById('granelBusca') || {}).value || '').trim();
+      const cod = normalizarCodigoGranel(digitado);
+      const achado = cod && listarRacoesGranel().find(p => String(p.codigo).trim() === cod);
+      ref = achado ? refDe(achado) : digitado;
     }
   } else {
-    nome = ((document.getElementById('prod') || {}).value || '').trim();
+    ref = ((document.getElementById('prod') || {}).value || '').trim();
   }
-
   const m = document.getElementById('msgVenda');
-  if (!nome) {
-    if (m) {
-      m.textContent = '🔴 Digite ou selecione a ração/produto (ex.: 01 ou nome) antes de clicar em "Abrir saco p/ granel".';
-      m.style.color = '#d61f1f';
-      m.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-    return;
-  }
-
-  const estAntes = getEstoqueAtual(nome);
+  const falhar = txt => {
+    if (!m) return alert(txt);
+    m.textContent = '🔴 ' + txt;
+    m.style.color = '#d61f1f';
+    m.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  if (!ref) return falhar('Digite ou selecione a ração (ex.: 01 ou nome) antes de abrir o saco.');
+  if (resolverProduto(ref).conflito) return falhar('Há mais de um produto com esse nome. Escolha na lista a apresentação correta.');
+  const nome = nomeDeRef(ref);
+  const estAntes = getEstoqueAtual(ref);
   const estDepois = Math.max(0, estAntes - 1);
   if (!confirm(`Abrir 1 saco de "${nome}" para venda a granel?\nEstoque na prateleira: ${estAntes} → ${estDepois}\n(Não movimenta dinheiro no caixa; entra na saída/reposição do mês.)`)) return;
 
-  setEstoqueAtual(nome, estDepois);
-  db.sacosAbertos = Array.isArray(db.sacosAbertos) ? db.sacosAbertos : [];
-  db.sacosAbertos.push({
-    id: uid('saco'),
-    data,
-    hora: horaAgora(),
-    loja: lojaAtual,
-    produto: nome,
-    qtd: 1
-  });
+  setEstoqueAtual(ref, estDepois);
+  const id = uid('saco');
+  db.sacosAbertos.push({ id, remoto: true, data, hora: horaAgora(), loja: lojaAtual, produto: nome, qtd: 1 });
+  registrarUndo({ tipo: 'abrir_saco', id, resumo: `Abertura de saco: ${nome} (${estAntes} → ${estDepois})` });
   save();
-
-  if (sessaoCaixa && navigator.onLine) {
-    gravarLancamentoSupa({
-      client_id: 'saco_' + lojaAtual + '_' + Date.now(),
-      tipo: 'suprimento',
-      data,
-      descricao: 'ABERTURA_SACO: ' + nome,
-      detalhes: 'Baixa de estoque -1 saco (sem impacto financeiro)',
-      quantidade: 1,
-      preco: 0,
-      valor: 0,
-      pagamento: null
-    }).catch(() => {});
-  }
-
-  if (typeof registrarUndo === 'function') {
-    registrarUndo({
-      tipo: 'abrir_saco',
-      produto: nome,
-      data,
-      resumo: `Abertura de saco: ${nome} (${estAntes} → ${estDepois})`
-    });
-  }
-
+  gravarLancamentoSupa({ client_id: id, tipo: 'suprimento', data, descricao: PREFIXO_SACO + nome, detalhes: 'Baixa de estoque -1 saco (sem impacto financeiro)', quantidade: 1, preco: 0, valor: 0, pagamento: null }).catch(() => {});
   render();
   const mPos = document.getElementById('msgVenda') || document.getElementById('msgAcao');
   if (mPos) {
-    mPos.textContent = `📦 Saco aberto: 1x ${nome} (estoque: ${estAntes} → ${estDepois}). Registrado para reposição sem alterar o caixa.`;
+    mPos.textContent = `📦 Saco aberto: 1x ${nome} (estoque neste aparelho: ${estAntes} → ${estDepois}). O caixa não mudou.`;
     mPos.style.color = '#1565c0';
   }
 }
 
 function desfazerSacoAberto(id) {
   if (!ehAdmin()) return;
-  const idx = (db.sacosAbertos || []).findIndex(s => s.id === id);
-  if (idx < 0) return;
-  const s = db.sacosAbertos[idx];
-  if (!confirm(`Desfazer abertura de 1 saco de "${s.produto}" (${s.data})?`)) return;
-  setEstoqueAtual(s.produto, getEstoqueAtual(s.produto) + (+s.qtd || 1));
-  db.sacosAbertos.splice(idx, 1);
-  save();
+  const s = (db.sacosAbertos || []).find(x => x.id === id);
+  if (!s || !confirm(`Desfazer abertura de 1 saco de "${s.produto}" (${s.data})?`)) return;
+  removerSaco(id);
   render();
 }
 
@@ -574,7 +576,7 @@ function calcularRankingsMes(mesRef) {
   vendasMes.forEach(v => {
     quebrarItensVenda(v).forEach(it => {
       const forn = detectarFornecedor(it.nome);
-      mapaForn[forn] = (mapaForn[forn] || 0) + (+it.valor || 0);
+      mapaForn[forn] = (mapaForn[forn] || 0) + (+it.estValor || 0);
       if (it.ehGranel) {
         add(mapaGranel, it.nome, it.qtd, it.estValor, 0);
       } else {
@@ -658,19 +660,17 @@ function copiarPedidoTexto(idTextarea) {
 }
 
 function coletarPedidosPorFornecedor(mesRef) {
-  const { universo: universoItens } = obterUniversoReposicao(mesRef);
-  const itensPedidoPorForn = {};
-  universoItens.forEach(it => {
-    const est = getEstoqueAtual(it.nome);
-    const meta = getMetaEstoque(it.nome);
+  const porForn = {};
+  obterUniversoReposicao(mesRef).universo.forEach(it => {
+    if (it.conflito) return;
+    const est = getEstoqueAtual(it.ref);
+    const meta = getMetaEstoque(it.ref);
     const pedir = meta > 0 ? Math.max(0, meta - est) : 0;
-    if (meta > 0 && pedir > 0) {
-      const f = detectarFornecedor(it.nome);
-      itensPedidoPorForn[f] = itensPedidoPorForn[f] || [];
-      itensPedidoPorForn[f].push({ nome: it.nome, vendido: it.qtd, sacosAbertos: it.sacosAbertos || 0, est, meta, pedir });
-    }
+    if (pedir <= 0) return;
+    const f = detectarFornecedor(it.ref);
+    (porForn[f] = porForn[f] || []).push({ nome: it.nome, id: it.id, apresentacao: it.apresentacao, codigo: it.codigo, vendido: +(+it.qtd).toFixed(3), sacosAbertos: it.sacosAbertos || 0, est, meta, pedir });
   });
-  return itensPedidoPorForn;
+  return porForn;
 }
 
 function abrirJanelaPdfPedidos(blocosFornecedores, tituloDoc) {
@@ -774,50 +774,45 @@ function gerarPdfTodosPedidos() {
   abrirJanelaPdfPedidos(entries, `Todos os Pedidos — ${lojaAtual} (${mesRank})`);
 }
 
-function encontrarProdutoVinculado(nomeProd) {
-  const k = semAcento(nomeProd);
-  const lista = db.produtos || [];
-  let exato = lista.find(p => semAcento(p.nome) === k);
-  if (exato) return exato;
-  const limpo = k.replace(/^#\d{2}\s+/, '').replace(/\s*\(20000000\d{2}\)\s*$/, '').trim();
-  return lista.find(p => semAcento(p.nome) === limpo || semAcento(p.nome).includes(limpo) || limpo.includes(semAcento(p.nome)));
+function encontrarProdutoVinculado(ref) {
+  return resolverProduto(ref).prod;
 }
 
-function adicionarItemPedidoFornecedor() {
+async function adicionarItemPedidoFornecedor() {
   if (!ehAdmin()) return;
-  const forn = ((document.getElementById('addPedForn') || {}).value || 'Sem fornecedor').trim();
-  const nome = ((document.getElementById('addPedNome') || {}).value || '').trim();
-  const est = Math.max(0, Number((document.getElementById('addPedEst') || {}).value) || 0);
-  const meta = Math.max(0, Number((document.getElementById('addPedMeta') || {}).value) || 0);
+  const val = id => ((document.getElementById(id) || {}).value || '').trim();
+  const forn = val('addPedForn') || 'Sem fornecedor';
+  const nome = val('addPedNome');
+  const apres = val('addPedApres');
+  const idSel = val('addPedId');
+  const est = Math.max(0, Number(val('addPedEst')) || 0);
+  const meta = Math.max(0, Number(val('addPedMeta')) || 0);
   const msg = document.getElementById('msgAddPed');
-  if (!nome) {
-    if (msg) { msg.textContent = 'Digite o nome da ração ou produto.'; msg.style.color = '#d61f1f'; }
-    return;
+  const dizer = (t, c) => { const m = document.getElementById('msgAddPed'); if (m) { m.textContent = t; m.style.color = c; } };
+  if (!nome) return dizer('Digite o nome da ração ou produto.', '#d61f1f');
+
+  const comApres = (apres && !semAcento(nome).includes(semAcento(apres))) ? `${nome} [${apres}]` : nome;
+  const r = idSel ? resolverProduto('id:' + idSel) : resolverProduto(comApres);
+  if (!r.prod && (r.conflito || resolverProduto(nome).conflito)) {
+    return dizer('Há mais de um produto com esse nome. Selecione na lista a apresentação correta antes de adicionar.', '#d61f1f');
   }
-  db.pedidosAvulsos = Array.isArray(db.pedidosAvulsos) ? db.pedidosAvulsos : [];
-  db.pedidosAvulsos.push({
-    id: uid('ped'),
-    mes: mesRank,
-    loja: lojaAtual,
-    fornecedor: forn || 'Sem fornecedor',
-    nome: nomeComApres,
-    apresentacao: apresDigitada,
-    produtoId: idDigitado
-  });
-  const apresDigitada = ((document.getElementById('addPedApres') || {}).value || '').trim();
-  const idDigitado = ((document.getElementById('addPedId') || {}).value || '').trim();
-  const nomeComApres = (apresDigitada && !semAcento(nome).includes(semAcento(apresDigitada))) ? `${nome} [${apresDigitada}]` : nome;
-  const prodMatch = (db.produtos || []).find(p => (idDigitado && String(p.id) === idDigitado) || semAcento(p.nome) === semAcento(nome));
-  if (prodMatch && apresDigitada) prodMatch.apresentacao = apresDigitada;
-  definirFornecedorProduto(nomeComApres, forn || 'Sem fornecedor');
-  setEstoqueAtual(nomeComApres, est);
-  setMetaEstoque(nomeComApres, meta);
-  save();
-  render();
-  const m2 = document.getElementById('msgAddPed');
-  if (m2) {
-    m2.textContent = `✓ Adicionado "${nome}" em ${forn} (estoque: ${est}, meta: ${meta}).`;
-    m2.style.color = '#0a8a3a';
+  const ref = r.prod ? refDe(r.prod) : comApres;
+  const rotulo = r.prod ? nomeCompleto(r.prod) : comApres;
+
+  db.pedidosAvulsos = (db.pedidosAvulsos || []).filter(a => !(a.mes === mesRank && a.loja === lojaAtual && (a.produtoId ? 'id:' + a.produtoId : a.nome) === ref));
+  db.pedidosAvulsos.push({ id: uid('ped'), mes: mesRank, loja: lojaAtual, fornecedor: forn, nome: rotulo, apresentacao: apres, produtoId: r.prod && temId(r.prod) ? String(r.prod.id) : '' });
+  setEstoqueAtual(ref, est);
+  setMetaEstoque(ref, meta);
+  definirFornecedorProduto(ref, forn); // salva e redesenha a tela
+
+  const destino = meta > est ? `pedir ${meta - est} un de ${forn}` : (meta > 0 ? 'estoque já atende a meta' : 'só estoque, fora dos pedidos');
+  if (r.prod && temId(r.prod) && estaOnlineELogado()) {
+    dizer(`Salvando "${rotulo}" no banco...`, '#1565c0');
+    const res = await salvarReposicaoNoBanco(r.prod, ref);
+    render();
+    dizer(res.texto + ` (${destino})`, res.cor);
+  } else {
+    dizer(`✓ "${rotulo}" salvo só neste aparelho (local): ${destino}.`, '#ef6c00');
   }
 }
 
@@ -831,161 +826,65 @@ function removerItemPedidoAvulso(id) {
 function obterUniversoReposicao(mesRef) {
   const rk = calcularRankingsMes(mesRef);
   const universo = [];
-  const indicePorChave = {};
-
-  function garantirItem(nome, extra) {
-    const k = semAcento(nome);
+  const indice = new Map();
+  function garantir(refBruta) {
+    const r = resolverProduto(refBruta);
+    const ref = r.prod ? refDe(r.prod) : String(refBruta).trim();
+    const k = r.prod && temId(r.prod) ? ref : semAcento(ref);
     if (!k) return null;
-    if (indicePorChave[k] === undefined) {
-      const obj = Object.assign({
-        nome: String(nome).trim(),
-        codigo: '',
-        qtd: 0,
-        sacosAbertos: 0,
-        valor: 0,
-        fornecedor: detectarFornecedor(nome),
-        noBanco: false,
-        avulsoId: null
-      }, extra || {});
-      indicePorChave[k] = universo.length;
-      universo.push(obj);
-    } else if (extra) {
-      Object.assign(universo[indicePorChave[k]], extra);
+    if (!indice.has(k)) {
+      const p = r.prod;
+      indice.set(k, universo.length);
+      universo.push({
+        ref, nome: p ? nomeCompleto(p) : ref, id: p && temId(p) ? p.id : null,
+        apresentacao: p ? (p.apresentacao || '') : '', codigo: p ? (p.codigo || '') : '',
+        qtd: 0, sacosAbertos: 0, valor: 0, noBanco: !!p, conflito: r.conflito, avulsoId: null
+      });
     }
-    return universo[indicePorChave[k]];
+    return universo[indice.get(k)];
   }
-
-  // 1. Todos os produtos / rações do banco de dados (qualquer categoria)
-  const banco = (Array.isArray(db.produtos) && db.produtos.length) ? db.produtos : (db.produtosCatalogo || []);
-  banco.forEach(p => {
-    if (!p || !p.nome) return;
-    garantirItem(p.nome, { codigo: p.codigo || '', noBanco: true });
+  produtosBanco().forEach(p => { if (p && p.nome) garantir(refDe(p)); });
+  // topProdutos não inclui granel; graneis não inclui saco aberto: somar sem duplicar
+  rk.topProdutos.concat(rk.graneis).forEach(x => {
+    const it = garantir(x.nome);
+    if (!it) return;
+    it.qtd += +x.qtd || 0;
+    it.valor += +x.valor || 0;
+    it.sacosAbertos += +x.sacosAbertos || 0;
   });
-
-  // 2. Vendas / saídas do mês selecionado
-  rk.topProdutos.forEach(p => {
-    garantirItem(p.nome, {
-      qtd: (garantirItem(p.nome)?.qtd || 0) + (+p.qtd || 0),
-      sacosAbertos: p.sacosAbertos || 0,
-      valor: p.valor || 0
-    });
-  });
-  rk.graneis.forEach(g => {
-    garantirItem(g.nome, {
-      qtd: (garantirItem(g.nome)?.qtd || 0) + (+g.qtd || 0),
-      valor: g.valor || 0
-    });
-  });
-
-  // 3. Itens avulsos adicionados manualmente com '+'
-  const avulsos = (db.pedidosAvulsos || []).filter(a => (!a.mes || a.mes === mesRef) && (!a.loja || a.loja === lojaAtual));
-  avulsos.forEach(a => {
-    garantirItem(a.nome, {
-      fornecedor: a.fornecedor || detectarFornecedor(a.nome),
-      avulsoId: a.id
-    });
-  });
-
+  (db.pedidosAvulsos || [])
+    .filter(a => (!a.mes || a.mes === mesRef) && (!a.loja || a.loja === lojaAtual))
+    .forEach(a => { const it = garantir(a.produtoId ? 'id:' + a.produtoId : a.nome); if (it) it.avulsoId = a.id; });
   return { rk, universo };
 }
 
-async function atualizarEstoqueItemBanco(nomeProd) {
+async function atualizarEstoqueItemBanco(ref) {
   if (!ehAdmin()) return;
   if (!exigirOnlineLogado('msgEstBanco')) return;
-  const msg = document.getElementById('msgEstBanco');
-  const prod = encontrarProdutoVinculado(nomeProd);
-  if (!prod || !prod.id) {
-    if (msg) { msg.textContent = `Item "${nomeProd}" sem vínculo no banco — salvo apenas localmente.`; msg.style.color = '#ef6c00'; }
-    return;
-  }
-  const est = getEstoqueAtual(nomeProd);
-  const meta = getMetaEstoque(nomeProd);
-  const forn = detectarFornecedor(nomeProd);
-  try {
-    let r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prod.id), {
-      method: 'PATCH',
-      headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify(meta > 0 ? { estoque: est, meta_estoque: meta, fornecedor: forn } : { estoque: est })
-    });
-    if (!r.ok && meta > 0) {
-      r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prod.id), {
-        method: 'PATCH',
-        headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({ estoque: est })
-      });
-    }
-    if (r.ok) {
-      prod.estoqueBanco = est;
-      save();
-      if (msg) {
-        msg.textContent = meta > 0
-          ? `✓ "${prod.nome}" atualizado no banco (estoque: ${est}, meta: ${meta} → pedido).`
-          : `✓ Estoque de "${prod.nome}" atualizado no banco para ${est} (sem meta = não entra em pedido).`;
-        msg.style.color = '#0a8a3a';
-      }
-    } else if (msg) {
-      msg.textContent = `🔴 Falha ao atualizar "${prod.nome}" no banco.`;
-      msg.style.color = '#d61f1f';
-    }
-  } catch (_e) {
-    if (msg) { msg.textContent = '🔴 Erro de conexão ao atualizar estoque.'; msg.style.color = '#d61f1f'; }
-  }
+  const dizer = (t, c) => { const m = document.getElementById('msgEstBanco'); if (m) { m.textContent = t; m.style.color = c; m.scrollIntoView({ block: 'nearest' }); } };
+  const r = resolverProduto(ref);
+  if (!r.prod || !temId(r.prod)) return dizer(r.conflito ? `⚠️ Conflito: há mais de um produto "${ref}". Nada foi enviado.` : `"${ref}" não existe no banco: salvo apenas localmente.`, '#ef6c00');
+  const res = await salvarReposicaoNoBanco(r.prod, ref);
+  renderTabelaReposicao();
+  dizer(res.texto, res.cor);
 }
 
 async function sincronizarEstoqueBanco() {
   if (!ehAdmin()) return;
   if (!exigirOnlineLogado('msgEstBanco')) return;
-  const msg = document.getElementById('msgEstBanco');
-  const { universo } = obterUniversoReposicao(mesRank);
-  let atualizadosCompleto = 0;
-  let atualizadosSoEstoque = 0;
-  let semVinculo = 0;
-  let erros = 0;
-  if (msg) { msg.textContent = 'Atualizando estoque no banco...'; msg.style.color = '#1565c0'; }
-
-  for (let i = 0; i < universo.length; i++) {
-    const it = universo[i];
-    const prod = encontrarProdutoVinculado(it.nome);
-    if (!prod || !prod.id) { semVinculo++; continue; }
-    const est = getEstoqueAtual(it.nome);
-    const meta = getMetaEstoque(it.nome);
-    const forn = detectarFornecedor(it.nome);
-    try {
-      let r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prod.id), {
-        method: 'PATCH',
-        headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({ estoque: est, meta_estoque: meta, fornecedor: forn })
-      });
-      if (r.ok) {
-        prod.estoqueBanco = est;
-        atualizadosCompleto++;
-      } else {
-        r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prod.id), {
-          method: 'PATCH',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({ estoque: est })
-        });
-        if (r.ok) {
-          prod.estoqueBanco = est;
-          atualizadosSoEstoque++;
-        } else {
-          erros++;
-        }
-      }
-    } catch (_e) {
-      erros++;
-    }
+  const dizer = (t, c) => { const m = document.getElementById('msgEstBanco'); if (m) { m.textContent = t; m.style.color = c; } };
+  const itens = itensAlteradosNoAparelho();
+  if (!itens.length) return dizer('Nenhuma diferença entre este aparelho e o banco.', '#0a8a3a');
+  const aviso = db.lojas.length > 1 ? `\n\nAtenção: o estoque no banco é único para todas as lojas. Os valores de "${lojaAtual}" vão substituir o que estiver lá.` : '';
+  if (!confirm(`Enviar ${itens.length} item(ns) alterado(s) para o banco?${aviso}`)) return;
+  dizer('Atualizando estoque no banco...', '#1565c0');
+  let ok = 0, parcial = 0, erros = 0;
+  for (const it of itens) {
+    const res = await salvarReposicaoNoBanco(resolverProduto(it.ref).prod, it.ref);
+    if (!res.ok) erros++; else if (res.parcial) parcial++; else ok++;
   }
-  save();
-  if (msg) {
-    const partes = [];
-    if (atualizadosCompleto) partes.push(`${atualizadosCompleto} completo(s)`);
-    if (atualizadosSoEstoque) partes.push(`${atualizadosSoEstoque} só estoque`);
-    if (semVinculo) partes.push(`${semVinculo} sem vínculo no banco`);
-    if (erros) partes.push(`${erros} com erro`);
-    msg.textContent = `Resultado no Supabase: ${partes.join(' • ') || 'nenhum item'}.`;
-    msg.style.color = erros ? '#d61f1f' : '#0a8a3a';
-  }
+  renderTabelaReposicao();
+  dizer(`Resultado: ${ok} salvo(s)${parcial ? ` • ${parcial} em parte (coluna ausente)` : ''}${erros ? ` • ${erros} com erro` : ''}.`, erros ? '#d61f1f' : (parcial ? '#ef6c00' : '#0a8a3a'));
 }
 
 function exportarResumoCsv() {
@@ -1124,7 +1023,7 @@ function mostrarMsgAcao(texto, cor) {
 function registrarUndo(acao) {
   if (!ehAdmin()) return;
   db.historicoUndo = Array.isArray(db.historicoUndo) ? db.historicoUndo : [];
-  db.historicoUndo.push(Object.assign({ ts: Date.now() }, acao));
+  db.historicoUndo.push(Object.assign({ ts: Date.now(), loja: lojaAtual }, acao));
   if (db.historicoUndo.length > 15) db.historicoUndo = db.historicoUndo.slice(-15);
   save();
 }
@@ -1138,73 +1037,61 @@ function barraUndoHtml() {
 async function desfazerUltimaAlteracao() {
   if (!ehAdmin() || !db.historicoUndo || !db.historicoUndo.length) return;
   const ult = db.historicoUndo[db.historicoUndo.length - 1];
+  const descartar = (txt) => { db.historicoUndo.pop(); save(); render(); mostrarMsgAcao(txt, '#d61f1f'); };
+  if (ult.loja && ult.loja !== lojaAtual) return mostrarMsgAcao(`A última alteração é da loja "${ult.loja}". Troque de loja para desfazer.`, '#d61f1f');
 
+  if (ult.tipo === 'abrir_saco') {
+    if (!removerSaco(ult.id)) return descartar('Esse saco já não está na lista.');
+    render();
+    return mostrarMsgAcao('↩️ Abertura de saco desfeita.', '#0a8a3a');
+  }
   if (ult.tipo === 'retificar_lanc') {
     const arr = db[ult.k];
     const idx = arr ? arr.findIndex(x => x.client_id === ult.antes.client_id) : -1;
-    if (idx < 0) {
-      db.historicoUndo.pop();
-      save();
-      render();
-      mostrarMsgAcao('O lançamento original não foi encontrado para desfazer.', '#d61f1f');
-      return;
-    }
+    if (idx < 0) return descartar('O lançamento original não foi encontrado para desfazer.');
     const atual = arr[idx];
-    const saldoAtualDia = saldoCaixaData(atual.data);
-    let saldoProj = saldoAtualDia;
-    if (ult.k === 'suprimentos' || (ult.k === 'vendas' && atual.pag === 'dinheiro')) {
-      saldoProj = saldoAtualDia - (+atual.valor || 0) + (+ult.antes.valor || 0);
-    } else if (ult.k === 'gastos' || ult.k === 'sangrias') {
-      saldoProj = saldoAtualDia + (+atual.valor || 0) - (+ult.antes.valor || 0);
-    }
-    if (saldoProj < -0.001) {
-      mostrarMsgAcao(`Bloqueado! Desfazer esta retificação deixaria o caixa de ${atual.data} negativo (${brl(saldoProj)}).`, '#d61f1f');
-      return;
-    }
+    const saldo = saldoCaixaData(atual.data);
+    let proj = saldo;
+    if (ult.k === 'suprimentos' || (ult.k === 'vendas' && atual.pag === 'dinheiro')) proj = saldo - (+atual.valor || 0) + (+ult.antes.valor || 0);
+    else if (ult.k === 'gastos' || ult.k === 'sangrias') proj = saldo + (+atual.valor || 0) - (+ult.antes.valor || 0);
+    if (proj < -0.001) return mostrarMsgAcao(`Bloqueado! Desfazer deixaria o caixa de ${atual.data} negativo (${brl(proj)}).`, '#d61f1f');
     arr[idx] = structuredCloneSafe(ult.antes);
     db.historicoUndo.pop();
     save();
     gravarLancamentoSupa(ult.payloadAntes);
     render();
-    mostrarMsgAcao('↩️ Retificação desfeita — valor anterior restaurado.', '#0a8a3a');
-    return;
+    return mostrarMsgAcao('↩️ Retificação desfeita: valor anterior restaurado.', '#0a8a3a');
   }
-
   if (ult.tipo === 'excluir_lanc') {
     const antes = structuredCloneSafe(ult.antes);
     if (ult.k === 'gastos' || ult.k === 'sangrias') {
-      const saldoProj = saldoCaixaData(antes.data) - (+antes.valor || 0);
-      if (saldoProj < -0.001) {
-        mostrarMsgAcao(`Bloqueado! Restaurar esta saída (${brl(antes.valor)}) deixaria o caixa de ${antes.data} negativo (${brl(saldoProj)}).`, '#d61f1f');
-        return;
-      }
+      const proj = saldoCaixaData(antes.data) - (+antes.valor || 0);
+      if (proj < -0.001) return mostrarMsgAcao(`Bloqueado! Restaurar esta saída deixaria o caixa de ${antes.data} negativo (${brl(proj)}).`, '#d61f1f');
     }
+    // linha sem client_id foi apagada pelo id: precisa ser recriada com um client_id novo
+    const payload = Object.assign({}, ult.payloadAntes);
+    if (String(payload.client_id).startsWith('sid_')) payload.client_id = antes.client_id = uid(ult.k);
     db[ult.k].push(antes);
     db.historicoUndo.pop();
     save();
-    gravarLancamentoSupa(ult.payloadAntes);
+    gravarLancamentoSupa(payload);
     render();
-    mostrarMsgAcao('↩️ Exclusão desfeita — lançamento restaurado no banco.', '#0a8a3a');
-    return;
+    return mostrarMsgAcao('↩️ Exclusão desfeita: lançamento restaurado.', '#0a8a3a');
   }
-
   if (ult.tipo === 'editar_prod') {
-    const idx = db.produtos.findIndex(p => (ult.antes.id && p.id === ult.antes.id) || p.nome === ult.depoisNome);
-    if (idx >= 0) {
-      db.produtos[idx] = structuredCloneSafe(ult.antes);
+    if (ult.antes.id) {
+      if (!exigirOnlineLogado('msgAcao')) return;
+      const res = await atualizarProdutoSupa(ult.antes.id, { nome: ult.antes.nome, codigo_barras: ult.antes.codigo || '', preco_venda: +ult.antes.preco || 0 });
+      if (!res.ok) return mostrarMsgAcao('🔴 Não foi possível reverter no banco: ' + res.msg, '#d61f1f');
     }
+    const idx = db.produtos.findIndex(p => (ult.antes.id && p.id === ult.antes.id) || p.nome === ult.depoisNome);
+    if (idx >= 0) db.produtos[idx] = Object.assign({}, db.produtos[idx], ult.antes);
     db.historicoUndo.pop();
     save();
-    if (ult.antes.id && sessaoCaixa) {
-      await atualizarProdutoSupa(ult.antes.id, {
-        nome: ult.antes.nome,
-        codigo_barras: ult.antes.codigo || '',
-        preco_venda: +ult.antes.preco || 0
-      });
-    }
     render();
-    mostrarMsgAcao(`↩️ Preço/produto revertido para ${esc(ult.antes.nome)} (${brl(ult.antes.preco)}).`, '#0a8a3a');
+    return mostrarMsgAcao(`↩️ Produto revertido para ${ult.antes.nome} (${brl(ult.antes.preco)}).`, '#0a8a3a');
   }
+  descartar('Essa alteração não pode ser desfeita.');
 }
 
 function colorirDinheiro() {
@@ -1379,7 +1266,7 @@ function renderListaLojasModal() {
     const label = l.endereco ? `${esc(l.nome)} <small style="color:#666">(${esc(l.endereco)})</small>` : esc(l.nome);
     const podeExcluir = db.lojas.length > 1;
     const btnExcl = podeExcluir
-      ? `<button type="button" class="btn-mini btn-del" onclick="abrirModalExcluirLoja('${String(l.nome).replace(/'/g, "\'")}')">🗑 Excluir</button>`
+      ? `<button type="button" class="btn-mini btn-del" onclick="abrirModalExcluirLoja(${jsArg(l.nome)})">🗑 Excluir</button>`
       : `<small style="color:#888">(principal)</small>`;
     return `<div class="item-row"><span>🏪 <b>${label}</b></span>${btnExcl}</div>`;
   }).join('');
@@ -1471,10 +1358,12 @@ async function confirmarExclusaoLoja() {
   if (sessaoCaixa) {
     try {
       const r = await supaFetch('/rest/v1/lojas?nome=eq.' + encodeURIComponent(alvo), {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: { Prefer: 'return=representation' }
       });
-      if (!r.ok) {
-        const e = await r.json().catch(() => ({}));
+      const apagadas = r.ok ? await r.json().catch(() => []) : [];
+      if (!r.ok || !apagadas.length) {
+        const e = r.ok ? { message: 'nenhum registro apagado (permissão/RLS ou loja inexistente)' } : await r.json().catch(() => ({}));
         msg.textContent = '🔴 Erro ao excluir no banco: ' + (e.message || r.status);
         msg.style.color = '#d61f1f';
         return;
@@ -1557,21 +1446,10 @@ async function buscarProdutoSupa(termo) {
 
 async function atualizarProdutoSupa(prodId, dados) {
   if (!prodId || !sessaoCaixa || !sessaoCaixa.access_token) return { ok: false, msg: 'Não logado no banco.' };
-  try {
-    const r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prodId), {
-      method: 'PATCH',
-      headers: { Prefer: 'return=representation' },
-      body: JSON.stringify(dados)
-    });
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
-      return { ok: false, msg: e.message || ('Erro HTTP ' + r.status) };
-    }
-    setStatusSync('Produto atualizado no Supabase • ' + horaAgora(), '#81c784');
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, msg: e.message };
-  }
+  const res = await gravarProduto('PATCH', '?id=eq.' + encodeURIComponent(prodId), dados);
+  if (res.ok && res.ignoradas.length) return { ok: false, msg: 'Coluna(s) ausente(s) no banco: ' + res.ignoradas.join(', ') };
+  if (res.ok) setStatusSync('Produto atualizado no Supabase • ' + horaAgora(), '#81c784');
+  return res;
 }
 
 function enfileirarEnvio(opItem) {
@@ -1590,64 +1468,49 @@ function enfileirarEnvio(opItem) {
 }
 
 async function enviarItemFila(item) {
+  const falha = async r => {
+    const e = await r.json().catch(() => ({}));
+    return { ok: false, status: r.status, msg: e.message || ('HTTP ' + r.status) };
+  };
+  // linhas antigas sem client_id são identificadas pelo id ('sid_123')
+  const filtroId = cid => String(cid).startsWith('sid_')
+    ? 'id=eq.' + encodeURIComponent(String(cid).slice(4))
+    : 'client_id=eq.' + encodeURIComponent(cid);
   if (item.op === 'upsert_lanc') {
-    const r = await supaFetch('/rest/v1/caixa_lancamentos?on_conflict=client_id', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify(item.payload)
+    const antigo = String(item.payload.client_id).startsWith('sid_');
+    const corpo = Object.assign({}, item.payload);
+    if (antigo) delete corpo.client_id;
+    const r = await supaFetch('/rest/v1/caixa_lancamentos?' + (antigo ? filtroId(item.payload.client_id) : 'on_conflict=client_id'), {
+      method: antigo ? 'PATCH' : 'POST',
+      headers: { Prefer: antigo ? 'return=minimal' : 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(corpo)
     });
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
-      return { ok: false, status: r.status, msg: e.message || ('HTTP ' + r.status) };
-    }
-    return { ok: true };
+    return r.ok ? { ok: true } : falha(r);
   }
   if (item.op === 'delete_lanc') {
-    const r = await supaFetch('/rest/v1/caixa_lancamentos?client_id=eq.' + encodeURIComponent(item.client_id), {
-      method: 'DELETE'
-    });
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
-      return { ok: false, status: r.status, msg: e.message || ('HTTP ' + r.status) };
-    }
-    return { ok: true };
+    const r = await supaFetch('/rest/v1/caixa_lancamentos?' + filtroId(item.client_id), { method: 'DELETE' });
+    return r.ok ? { ok: true } : falha(r);
   }
   if (item.op === 'upsert_cont') {
-    // Proteção anti-regressão: antes de subir fechamento, verifica se outro aparelho já salvou total maior
+    // Proteção anti-regressão: não sobrescreve um fechamento maior salvo por outro aparelho
     if (item.payload && String(item.payload.Momento).toLowerCase() === 'fechamento' && !item.forcar) {
       try {
         const chk = await supaFetch('/rest/v1/caixa_contagens?select=Total&dados=eq.' + encodeURIComponent(item.payload.dados) + '&Momento=eq.fechamento&loja=eq.' + encodeURIComponent(item.payload.loja || lojaAtual) + '&limit=1', { method: 'GET' });
         if (chk.ok) {
           const arr = await chk.json();
-          const totalRemoto = (Array.isArray(arr) && arr[0]) ? Number(arr[0].Total || 0) : 0;
-          if (totalRemoto > 0 && Number(item.payload.Total || 0) < totalRemoto) {
-            return { ok: false, status: 409, msg: 'Bloqueado: outro aparelho já registrou fechamento maior (' + brl(totalRemoto) + '). Sincronize antes.' };
+          const remoto = (Array.isArray(arr) && arr[0]) ? Number(arr[0].Total || 0) : 0;
+          if (remoto > 0 && Number(item.payload.Total || 0) < remoto) {
+            return { ok: false, bloqueado: true, status: 409, msg: 'Bloqueado: outro aparelho já registrou fechamento maior (' + brl(remoto) + '). Sincronize antes.' };
           }
         }
       } catch (_e) {}
     }
-    const r = await supaFetch('/rest/v1/caixa_contagens?on_conflict=dados,Momento,loja', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify(item.payload)
-    });
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
-      return { ok: false, status: r.status, msg: e.message || ('HTTP ' + r.status) };
-    }
-    return { ok: true };
+    const r = await supaFetch('/rest/v1/caixa_contagens?on_conflict=dados,Momento,loja', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(item.payload) });
+    return r.ok ? { ok: true } : falha(r);
   }
   if (item.op === 'upsert_conf') {
-    const r = await supaFetch('/rest/v1/caixa_conferencias?on_conflict=data,loja', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify(item.payload)
-    });
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
-      return { ok: false, status: r.status, msg: e.message || ('HTTP ' + r.status) };
-    }
-    return { ok: true };
+    const r = await supaFetch('/rest/v1/caixa_conferencias?on_conflict=data,loja', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(item.payload) });
+    return r.ok ? { ok: true } : falha(r);
   }
   return { ok: true };
 }
@@ -1672,42 +1535,39 @@ async function processarFilaEnvio() {
   if (processandoFila) return false;
   processandoFila = true;
   let tudoOk = true;
+  const tentados = new Set();
   try {
-    db.filaEnvio.sort((a, b) => prioridadeFila(a) - prioridadeFila(b) || (a.ts || 0) - (b.ts || 0));
-    const restantes = [];
-    for (let i = 0; i < db.filaEnvio.length; i++) {
-      const item = db.filaEnvio[i];
+    // cada item só sai da fila depois de resolvido; itens novos entram sem se perder
+    for (;;) {
+      const item = db.filaEnvio.filter(x => !tentados.has(x.qid))
+        .sort((a, b) => prioridadeFila(a) - prioridadeFila(b) || (a.ts || 0) - (b.ts || 0))[0];
+      if (!item) break;
+      tentados.add(item.qid);
+      const remover = () => { db.filaEnvio = db.filaEnvio.filter(x => x.qid !== item.qid); save(); };
       try {
         const res = await enviarItemFila(item);
-        if (!res.ok) {
-          tudoOk = false;
-          if (res.status === 403 && !ehAdmin()) {
-            setStatusSync('Ação não permitida pelo servidor (RLS)', '#ff8a80');
-          } else if (res.status === 409) {
-            setStatusSync(res.msg, '#ff8a80');
-            if (item.op === 'upsert_cont' && ehAdmin()) {
-              fechamentoBloqueadoPendente = item.payload;
-              const el = document.getElementById('msgAcao');
-              if (el) {
-                el.innerHTML = `<span class="bad">${esc(res.msg)}</span> <button type="button" class="btn-mini btn-amber" onclick="forcarCorrecaoFechamento()">⚠️ Forçar correção (Admin)</button>`;
-              }
-            }
-          } else {
-            restantes.push(item);
-            setStatusSync('Pendente (' + restantes.length + '): ' + res.msg, '#ff8a80');
+        if (res.ok) { remover(); continue; }
+        tudoOk = false;
+        if (res.status === 403 && !ehAdmin()) {
+          remover();
+          setStatusSync('Ação não permitida pelo servidor (RLS)', '#ff8a80');
+        } else if (res.bloqueado) {
+          remover();
+          setStatusSync(res.msg, '#ff8a80');
+          if (ehAdmin()) {
+            fechamentoBloqueadoPendente = item.payload;
+            const el = document.getElementById('msgAcao');
+            if (el) el.innerHTML = `<span class="bad">${esc(res.msg)}</span> <button type="button" class="btn-mini btn-amber" onclick="forcarCorrecaoFechamento()">⚠️ Forçar correção (Admin)</button>`;
           }
+        } else {
+          setStatusSync('Pendente (' + db.filaEnvio.length + '): ' + res.msg, '#ff8a80');
         }
       } catch (_e) {
         tudoOk = false;
-        restantes.push(item);
-        setStatusSync('Offline — ' + restantes.length + ' registro(s) na fila', '#ffcc80');
+        setStatusSync('Offline — ' + db.filaEnvio.length + ' registro(s) na fila', '#ffcc80');
       }
     }
-    db.filaEnvio = restantes;
-    save();
-    if (tudoOk) {
-      setStatusSync('Sincronizado com Supabase • ' + horaAgora(), '#81c784');
-    }
+    if (tudoOk) setStatusSync('Sincronizado com Supabase • ' + horaAgora(), '#81c784');
     return tudoOk;
   } finally {
     processandoFila = false;
@@ -1790,13 +1650,13 @@ async function salvarContagemSupa(dt, momento, contObj, totalVal) {
 }
 
 function usuarioDigitando() {
-  const modal1 = document.getElementById('modalRetificar');
-  const modal2 = document.getElementById('modalProduto');
-  if ((modal1 && modal1.classList.contains('open')) || (modal2 && modal2.classList.contains('open'))) return true;
+  if (document.querySelector('.modal-bg.open')) return true;
   const ae = document.activeElement;
   if (ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) return true;
   if (tab === 'venda' && carrinho.length > 0) return true;
-  return false;
+  if (tab === 'painel') return false;
+  return Array.from(document.querySelectorAll('#app input:not([type=date]):not([type=month]):not([type=checkbox]):not([type=file]):not([readonly])'))
+    .some(el => el.value !== el.defaultValue);
 }
 
 function atualizarSaldoAoVivo() {
@@ -1805,37 +1665,26 @@ function atualizarSaldoAoVivo() {
 }
 
 function aplicarFilaSobreMemoria() {
-  if (!db.filaEnvio || !db.filaEnvio.length) return;
-  db.filaEnvio.forEach(item => {
+  (db.filaEnvio || []).forEach(item => {
+    if (item.payload && item.payload.loja && item.payload.loja !== lojaAtual) return;
     if (item.op === 'delete_lanc' && item.client_id) {
-      db.vendas = db.vendas.filter(x => x.client_id !== item.client_id);
-      db.gastos = db.gastos.filter(x => x.client_id !== item.client_id);
-      db.sangrias = db.sangrias.filter(x => x.client_id !== item.client_id);
-      db.suprimentos = db.suprimentos.filter(x => x.client_id !== item.client_id);
+      ['vendas', 'gastos', 'sangrias', 'suprimentos'].forEach(k => { db[k] = db[k].filter(x => x.client_id !== item.client_id); });
+      db.sacosAbertos = db.sacosAbertos.filter(x => x.id !== item.client_id);
     } else if (item.op === 'upsert_lanc' && item.payload) {
       const p = item.payload;
       const cid = p.client_id;
-      if (p.tipo === 'venda') {
-        db.vendas = db.vendas.filter(x => x.client_id !== cid);
-        db.vendas.push({ client_id: cid, data: p.data, produto: p.produto || p.descricao || 'Venda', qtd: +(p.quantidade || 1), preco: +(p.preco || p.valor || 0), valor: +(p.valor || 0), pag: p.pagamento || 'dinheiro' });
-      } else if (p.tipo === 'gasto') {
-        db.gastos = db.gastos.filter(x => x.client_id !== cid);
-        db.gastos.push({ client_id: cid, data: p.data, desc: p.descricao || 'Gasto', det: p.detalhes || '', valor: +(p.valor || 0) });
-      } else if (p.tipo === 'sangria' || p.tipo === 'boleto') {
-        db.sangrias = db.sangrias.filter(x => x.client_id !== cid);
-        db.sangrias.push({ client_id: cid, data: p.data, desc: p.descricao || (p.tipo === 'boleto' ? 'Boleto' : 'Sangria'), valor: +(p.valor || 0), tipo: p.tipo });
-      } else if (p.tipo === 'suprimento') {
-        db.suprimentos = db.suprimentos.filter(x => x.client_id !== cid);
-        db.suprimentos.push({ client_id: cid, data: p.data, desc: p.descricao || 'Complemento de caixa', valor: +(p.valor || 0) });
-      } else if (p.tipo === 'abertura' && p.data) {
-        db.aberturas[p.data] = +(p.valor || 0);
-      }
+      const trocar = (k, obj) => { db[k] = db[k].filter(x => x.client_id !== cid); db[k].push(Object.assign({ client_id: cid, data: p.data }, obj)); };
+      if (p.tipo === 'venda') trocar('vendas', { produto: p.produto || p.descricao || 'Venda', qtd: +(p.quantidade || 1), preco: +(p.preco || p.valor || 0), valor: +(p.valor || 0), pag: p.pagamento || 'dinheiro' });
+      else if (p.tipo === 'gasto') trocar('gastos', { desc: p.descricao || 'Gasto', det: p.detalhes || '', valor: +(p.valor || 0) });
+      else if (p.tipo === 'sangria' || p.tipo === 'boleto') trocar('sangrias', { desc: p.descricao || (p.tipo === 'boleto' ? 'Boleto' : 'Sangria'), valor: +(p.valor || 0), tipo: p.tipo });
+      else if (p.tipo === 'suprimento' && ehLinhaSaco(p)) {
+        if (!db.sacosAbertos.some(s => s.id === cid)) db.sacosAbertos.push(sacoDeLinha(p));
+      } else if (p.tipo === 'suprimento') trocar('suprimentos', { desc: p.descricao || 'Complemento de caixa', valor: +(p.valor || 0) });
+      else if (p.tipo === 'abertura' && p.data) db.aberturas[p.data] = +(p.valor || 0);
     } else if (item.op === 'upsert_cont' && item.payload && item.payload.dados && item.payload.Momento) {
       const mom = String(item.payload.Momento).toLowerCase();
       db.contagens[item.payload.dados + '-' + mom] = item.payload.contagem || {};
-      if (mom === 'abertura' && (+item.payload.Total || 0) > 0) {
-        db.aberturas[item.payload.dados] = +item.payload.Total;
-      }
+      if (mom === 'abertura' && (+item.payload.Total || 0) > 0) db.aberturas[item.payload.dados] = +item.payload.Total;
     }
   });
 }
@@ -1845,21 +1694,23 @@ async function sincronizarSupa(silencioso) {
     setStatusSync('Modo offline (entre na aba Conta)', '#ffcc80');
     return;
   }
-  if (sincronizando) return;
+  if (sincronizando) { resincronizar = true; return; }
   sincronizando = true;
+  const lojaSync = lojaAtual;
   if (!silencioso) setStatusSync('Sincronizando com Supabase...', '#ffd54f');
   try {
     await processarFilaEnvio();
 
     const lojaFiltro = '&loja=eq.' + encodeURIComponent(lojaAtual);
     const [rProd, rLanc, rCont, rConf, rAud, rLojas] = await Promise.all([
-      supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque,apresentacao,ativo&order=nome.asc&limit=1000', { method: 'GET' }),
-      supaFetch('/rest/v1/caixa_lancamentos?select=*&order=data.asc,id.asc&limit=2000' + lojaFiltro, { method: 'GET' }),
-      supaFetch('/rest/v1/caixa_contagens?select=*&limit=1000' + lojaFiltro, { method: 'GET' }),
-      supaFetch('/rest/v1/caixa_conferencias?select=*&limit=500' + lojaFiltro, { method: 'GET' }).catch(() => ({ ok: false })),
+      supaTudo('/rest/v1/produtos?select=*&order=nome.asc,id.asc'),
+      supaTudo('/rest/v1/caixa_lancamentos?select=*&order=data.desc,id.desc' + lojaFiltro),
+      supaTudo('/rest/v1/caixa_contagens?select=*&order=dados.desc,Momento.asc' + lojaFiltro),
+      supaTudo('/rest/v1/caixa_conferencias?select=*&order=data.desc' + lojaFiltro).catch(() => ({ ok: false })),
       ehAdmin() ? supaFetch('/rest/v1/caixa_auditoria?select=*&order=id.desc&limit=30' + lojaFiltro, { method: 'GET' }).catch(() => ({ ok: false })) : Promise.resolve({ ok: false }),
       supaFetch('/rest/v1/lojas?select=nome,endereco,ativa&order=nome.asc', { method: 'GET' }).catch(() => ({ ok: false }))
     ]);
+    if (lojaAtual !== lojaSync) { resincronizar = true; return; }
 
     if (!rLanc.ok) {
       const e = await rLanc.json().catch(() => ({}));
@@ -1868,7 +1719,7 @@ async function sincronizarSupa(silencioso) {
     }
 
     const prods = rProd.ok ? await rProd.json() : null;
-    const rows = await rLanc.json();
+    const rows = (await rLanc.json()).reverse();
     const crows = rCont.ok ? await rCont.json() : null;
     const confs = rConf && rConf.ok ? await rConf.json() : null;
     const auds = rAud && rAud.ok ? await rAud.json() : null;
@@ -1884,7 +1735,8 @@ async function sincronizarSupa(silencioso) {
     }
 
     if (Array.isArray(confs)) {
-      const novasConfs = Object.assign({}, db.conferencias || {});
+      const novasConfs = {};
+      Object.entries(db.conferencias || {}).forEach(([k, c]) => { if (!c.loja || c.loja === lojaAtual) novasConfs[k] = c; });
       confs.forEach(cf => {
         if (cf.data) novasConfs[cf.data] = Object.assign({}, cf, { rascunho: false });
       });
@@ -1898,20 +1750,16 @@ async function sincronizarSupa(silencioso) {
     const novoHash = JSON.stringify({ p: prods, l: rows, c: crows, cf: confs, a: auds, lj: lojaAtual, f: db.filaEnvio.length });
 
     if (Array.isArray(prods)) {
-      db.produtos = prods.map(p => ({
-        id: p.id,
-        nome: p.nome,
-        codigo: p.codigo_barras || '',
-        preco: +p.preco_venda || 0,
-        estoqueBanco: p.estoque,
-        apresentacao: p.apresentacao || ''
-      }));
+      db.produtos = prods.map(produtoDeLinha);
       db.produtosCatalogo = db.produtos.slice();
-      prods.forEach(p => {
-        if (p.estoque !== undefined && p.estoque !== null) {
-          const k = chaveEstLoja(p.nome);
-          if (db.estoqueLoja[k] === undefined) db.estoqueLoja[k] = Math.max(0, Number(p.estoque) || 0);
-        }
+      const umaLoja = db.lojas.filter(l => l.ativa !== false).length <= 1;
+      db.produtos.forEach(p => {
+        const ref = refDe(p);
+        const falta = v => v === undefined || v === null;
+        if (!falta(p.estoqueBanco) && falta(lerPorProduto(db.estoqueLoja, ref))) db.estoqueLoja[chaveProduto(ref)] = Math.max(0, Number(p.estoqueBanco) || 0);
+        // meta e fornecedor são globais no banco: só herdar quando há uma loja
+        if (umaLoja && +p.metaBanco > 0 && falta(lerPorProduto(db.metasLoja, ref))) db.metasLoja[chaveProduto(ref)] = +p.metaBanco;
+        if (umaLoja && p.fornecedorBanco && p.fornecedorBanco !== 'Sem fornecedor' && !db.prodFornecedor['id:' + p.id]) db.prodFornecedor['id:' + p.id] = p.fornecedorBanco;
       });
     }
 
@@ -1932,7 +1780,18 @@ async function sincronizarSupa(silencioso) {
         desc: x.descricao || (x.tipo === 'boleto' ? 'Boleto' : 'Sangria'), valor: +(x.valor || 0), tipo: x.tipo
       }));
 
-      db.suprimentos = rows.filter(x => x.tipo === 'suprimento').map(x => ({
+      const sacosRemotos = rows.filter(x => x.tipo === 'suprimento' && ehLinhaSaco(x)).map(sacoDeLinha);
+      const iguais = sacosRemotos.map(s => s.data + '|' + s.produto);
+      const antigos = db.sacosAbertos.filter(s => {
+        if (s.loja && s.loja !== lojaAtual) return true;
+        if (s.remoto) return false;
+        const i = iguais.indexOf(s.data + '|' + s.produto);
+        if (i >= 0) { iguais.splice(i, 1); return false; }
+        return true;
+      });
+      db.sacosAbertos = antigos.concat(sacosRemotos);
+
+      db.suprimentos = rows.filter(x => x.tipo === 'suprimento' && !ehLinhaSaco(x)).map(x => ({
         client_id: x.client_id || ('sid_' + x.id), data: x.data,
         desc: x.descricao || 'Complemento de caixa', valor: +(x.valor || 0)
       }));
@@ -1979,6 +1838,7 @@ async function sincronizarSupa(silencioso) {
     setStatusSync('Offline — aguardando conexão (' + horaAgora() + ')', '#ffcc80');
   } finally {
     sincronizando = false;
+    if (resincronizar) { resincronizar = false; setTimeout(() => sincronizarSupa(true), 0); }
   }
 }
 
@@ -1996,8 +1856,10 @@ function saldoCaixa() {
 }
 
 function botoesAdmin(k, idx) {
-  if (!ehAdmin()) return '';
-  return `<span><button type="button" class="btn-mini btn-edit" onclick="abrirModalRetificar('${k}',${idx})" title="Retificar lançamento">✏️ Retificar</button><button type="button" class="btn-mini btn-del" onclick="excluirItem('${k}',${idx})" title="Excluir lançamento">🗑 Excluir</button></span>`;
+  if (!ehAdmin() || !db[k][idx]) return '';
+  if (!db[k][idx].client_id) { db[k][idx].client_id = uid(k); save(); }
+  const id = jsArg(db[k][idx].client_id);
+  return `<span class="acoes"><button type="button" class="btn-mini btn-edit" onclick="abrirModalRetificar('${k}',${id})" title="Retificar lançamento">✏️ Retificar</button><button type="button" class="btn-mini btn-del" onclick="excluirItem('${k}',${id})" title="Excluir lançamento">🗑 Excluir</button></span>`;
 }
 
 function salvarAberturaManual(el) {
@@ -2047,12 +1909,10 @@ function nav() {
 function renderListaProdutos() {
   const container = document.getElementById('listaProdutosWrap');
   if (!container) return;
-  const q = (filtroProdutos || '').trim().toLowerCase();
-  const filtrados = db.produtos
-    .map((p, idx) => ({ p, idx }))
-    .filter(({ p }) => !q || (p.nome || '').toLowerCase().includes(q) || (p.codigo || '').toLowerCase().includes(q));
+  const q = semAcento(filtroProdutos);
+  const filtrados = db.produtos.filter(p => !q || semAcento(`${p.nome} ${p.codigo || ''} ${p.apresentacao || ''} ${p.id ?? ''}`).includes(q));
   container.innerHTML = filtrados.length
-    ? filtrados.map(({ p, idx }) => `<div class=item-row><span>${esc(p.nome)}${p.codigo ? ' <small style="color:#666">(' + esc(p.codigo) + ')</small>' : ''} — <b>${brl(p.preco)}</b></span>${ehAdmin() ? `<span><button type=button class="btn-mini btn-edit" onclick="abrirModalProduto(${idx})">✏️ Preço/Editar</button><button type=button class="btn-mini btn-del" onclick="apagarProduto(${idx})">🗑 Apagar</button></span>` : ''}</div>`).join('')
+    ? filtrados.map(p => `<div class=item-row><span>${esc(p.nome)}${badgeApresentacaoHtml(p)}${p.codigo ? ' <small style="color:#666">(' + esc(p.codigo) + ')</small>' : ''} — <b>${brl(p.preco)}</b></span>${ehAdmin() ? `<span class="acoes"><button type=button class="btn-mini btn-edit" onclick="abrirModalProduto(${jsArg(refDe(p))})">✏️ Preço/Editar</button><button type=button class="btn-mini btn-del" onclick="apagarProduto(${jsArg(refDe(p))})">🗑 Apagar</button></span>` : ''}</div>`).join('')
     : 'Nenhum produto encontrado.';
 }
 
@@ -2074,7 +1934,7 @@ function render() {
     const caixaAgora = saldoCaixaData(data);
     const vendaLiq = tot - san - gas;
     h = barraUndoHtml() + `<div class=card><label>Data</label><input type=date value=${data} onchange="data=this.value;render();sincronizarSupa(false)">
-    <div class=grid>${[
+    <div class="grid grid-kpi">${[
       ['Venda bruta', tot, 'ok', false],
       ['Pix', pix, 'ok', false],
       ['Cartão', cart, 'ok', false],
@@ -2084,7 +1944,7 @@ function render() {
       ['🔴 Sangrias / Boletos', san, 'bad', true],
       ['🔴 Gastos (retirada)', gas, 'bad', true],
       ['Venda líquida (vendas − saídas)', vendaLiq, vendaLiq >= 0 ? 'ok' : 'bad', false]
-    ].map(x => `<div><div class=lab>${x[0]}</div><div class="big ${x[2]}">${x[3] && x[1] > 0 ? '− ' : ''}${brl(x[1])}</div></div>`).join('')}</div></div>
+    ].map(x => `<div class="kpi-card"><div class=lab>${x[0]}</div><div class="big ${x[2]}">${x[3] && x[1] > 0 ? '− ' : ''}${brl(x[1])}</div></div>`).join('')}</div></div>
     <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
     <div class=card><h3>Conferência</h3><label>Pix na conta (obrigatório, mínimo 0)</label><input id=cpix type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].pix_informado !== undefined ? db.conferencias[data].pix_informado : ''}" onchange="salvarRascunhoConferencia()"><label>Cartão na máquina (obrigatório, mínimo 0)</label><input id=ccart type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].cartao_informado !== undefined ? db.conferencias[data].cartao_informado : ''}" onchange="salvarRascunhoConferencia()"><label>Dinheiro contado (obrigatório, mínimo 0)</label><input id=cdin type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].dinheiro_contado !== undefined ? db.conferencias[data].dinheiro_contado : ''}" onchange="salvarRascunhoConferencia()"><label>Abertura de caixa</label><input id=cabe type=number step=.01 autocomplete="off" value=${db.aberturas[data] || 0} onchange="salvarAberturaManual(this)"><p id=msgAbertura style="font-weight:900"></p>
     <h3>Contar o dinheiro</h3><div class=pay style="grid-template-columns:1fr 1fr"><button id=btnAbe onclick="modoContagem='abertura';contagemMexeu=false;montarContagem()">Abertura do caixa</button><button id=btnFec onclick="modoContagem='fechamento';contagemMexeu=false;montarContagem()">Fechamento do caixa</button></div><div id=contagem></div><p>Total contado: <b class=big id=totalContado>R$ 0,00</b></p>
@@ -2106,7 +1966,7 @@ function render() {
                 <span><span class="badge badge-blue">Venda #${idxV + 1}</span> <span class="badge badge-green">${esc(x.pag)}</span> <b>${brl(x.valor)}</b></span>
                 ${botoesAdmin('vendas', db.vendas.indexOf(x))}
               </div>
-              <div style="margin-top:6px">${subItens.map(it => `<div class="venda-subitem">${esc(it.nome)} — <b>${it.ehGranel ? it.qtd + ' kg' : it.qtd + 'x'}</b></div>`).join('')}</div>
+              <div style="margin-top:6px">${subItens.map(it => `<div class="venda-subitem">${esc(it.nome)} — <b>${it.ehGranel ? +it.qtdCheia.toFixed(3) + ' kg' : +it.qtdCheia.toFixed(3) + 'x'}</b></div>`).join('')}</div>
             </div>`;
           }).join('')
         : (() => {
@@ -2120,7 +1980,7 @@ function render() {
               });
             });
             const arr = Object.values(cons).sort((a, b) => b.valor - a.valor);
-            return `<table><tr><th>Item</th><th>Qtd / Peso</th><th>Estimado (R$)</th></tr>${arr.map(c => `<tr><td>${esc(c.nome)}</td><td><b>${c.ehGranel ? c.qtd.toFixed(3) + ' kg' : c.qtd + ' un'}</b></td><td>${brl(c.valor)}</td></tr>`).join('')}</table>`;
+            return `<table><tr><th>Item</th><th>Qtd / Peso</th><th>Estimado (R$)</th></tr>${arr.map(c => `<tr><td>${esc(c.nome)}</td><td><b>${c.ehGranel ? c.qtd.toFixed(3) + ' kg' : +c.qtd.toFixed(3) + ' un'}</b></td><td>${brl(c.valor)}</td></tr>`).join('')}</table>`;
           })()
       )}
     </div>`;
@@ -2230,7 +2090,7 @@ function render() {
 
     <div class=card>
       <h3>🏆 Top 10 Produtos mais vendidos (${mesRank})</h3>
-      ${rk.topProdutos.slice(0, 10).map((p, i) => `<div class="rank-row"><b>#${i + 1}</b><span>${esc(p.nome)} <small style="color:#666">(${esc(detectarFornecedor(p.nome))})</small></span><b>${p.qtd} un • ${brl(p.valor)}</b></div>`).join('') || '<p>Sem vendas neste mês.</p>'}
+      ${rk.topProdutos.slice(0, 10).map((p, i) => `<div class="rank-row"><b>#${i + 1}</b><span>${esc(p.nome)} <small style="color:#666">(${esc(detectarFornecedor(p.nome))})</small></span><b>${+p.qtd.toFixed(3)} un • ${brl(p.valor)}</b></div>`).join('') || '<p>Sem vendas neste mês.</p>'}
     </div>
 
     <div class=card>
@@ -2240,7 +2100,7 @@ function render() {
 
     <div class=card>
       <h3>📦 Sacos abertos para granel neste mês (${rk.sacosMes.length})</h3>
-      ${rk.sacosMes.length ? rk.sacosMes.slice().reverse().map(s => `<div class=item-row><span>📅 ${String(s.data).split('-').reverse().join('/')} ${esc(s.hora || '')} — <b>${esc(s.produto)}</b> (−1 saco do estoque)</span><button type=button class="btn-mini btn-del" onclick="desfazerSacoAberto('${s.id}')">↩ Desfazer</button></div>`).join('') : '<p style="color:#666">Nenhum saco aberto registrado neste mês. Use o botão <b>📦 Abrir saco p/ granel</b> na aba Vender.</p>'}
+      ${rk.sacosMes.length ? rk.sacosMes.slice().reverse().map(s => `<div class=item-row><span>📅 ${String(s.data).split('-').reverse().join('/')} ${esc(s.hora || '')} — <b>${esc(s.produto)}</b> (−1 saco do estoque)</span><button type=button class="btn-mini btn-del" onclick="desfazerSacoAberto(${jsArg(s.id)})">↩ Desfazer</button></div>`).join('') : '<p style="color:#666">Nenhum saco aberto registrado neste mês. Use o botão <b>📦 Abrir saco p/ granel</b> na aba Vender.</p>'}
     </div>
 
     <div class=card>
@@ -2253,16 +2113,16 @@ function render() {
 
       <div style="background:#fffdf9;border:1px solid #f0e2d4;border-radius:12px;padding:12px;margin-bottom:12px">
         <div style="font-weight:800;margin-bottom:6px">➕ Adicionar produto/ração (pesquisa direta no banco)</div>
-        <div class=grid style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+        <div class="grid grid-add">
           <div><label>Fornecedor</label><select id=addPedForn>${todosNomesForn.map(fn => `<option value="${esc(fn)}">${esc(fn)}</option>`).join('')}</select></div>
-          <div>
+          <div class="campo-largo">
             <label>Produto / Ração (banco)</label>
-            <input id=addPedNome type=text autocomplete="off" spellcheck="true" lang="pt-BR" placeholder="Digite Bister, 56, 21, 310..." oninput="buscarProdutoPedidoBanco(this.value)" onfocus="buscarProdutoPedidoBanco(this.value)">
+            <input id=addPedNome type=text autocomplete="off" spellcheck="true" lang="pt-BR" placeholder="Nome ou código de barras" oninput="document.getElementById('addPedId').value='';buscarProdutoPedidoBanco(this.value)" onfocus="buscarProdutoPedidoBanco(this.value)">
             <div id=addPedResultados></div>
           </div>
-          <div>
+          <div class="campo-apres">
             <label>Apresentação (ex.: 14 kg / 23 kg / Granel)</label>
-            <div style="display:flex;gap:6px;align-items:center">
+            <div class="campo-linha" style="display:flex;gap:6px;align-items:center">
               <input id=addPedApres type=text autocomplete="off" spellcheck="true" lang="pt-BR" style="background:#fff;font-weight:700;margin:0" placeholder="Ex.: 14 kg, 23 kg, Granel">
               <button type=button class="btn-mini btn-green" style="height:48px;padding:0 12px;border-radius:12px;white-space:nowrap" onclick="salvarApresentacaoBanco()" title="Salvar apresentação no banco de dados">💾 Apres.</button>
             </div>
@@ -2275,36 +2135,9 @@ function render() {
         <p id=msgAddPed style="font-weight:900;margin:6px 0 0"></p>
       </div>
 
-      ${(() => {
-        const avulsos = (db.pedidosAvulsos || []).filter(a => (!a.mes || a.mes === mesRank) && (!a.loja || a.loja === lojaAtual));
-        const comMetaOuAvulso = universoItens.filter(it => it.avulsoId || getMetaEstoque(it.nome) > 0 || getEstoqueAtual(it.nome) > 0 || it.qtd > 0);
-        const listaExibir = comMetaOuAvulso.length ? comMetaOuAvulso : avulsos;
-        if (!listaExibir.length) return '<p style="color:#666">Nenhum item adicionado ainda. Use o campo de pesquisa acima para adicionar por fornecedor.</p>';
-        return `<div style="overflow-x:auto">
-        <table>
-          <tr><th>Produto / Ração</th><th>Fornecedor</th><th>Estoque agora</th><th>Meta</th><th>Destino</th><th>Ação</th></tr>
-          ${listaExibir.slice(0, 80).map(it => {
-            const est = getEstoqueAtual(it.nome);
-            const meta = getMetaEstoque(it.nome);
-            const pedir = meta > 0 ? Math.max(0, meta - est) : 0;
-            const fornAtual = detectarFornecedor(it.nome);
-            const vinculo = encontrarProdutoVinculado(it.nome);
-            const seloBanco = vinculo && vinculo.id ? ' <small class="ok">(banco)</small>' : ' <small style="color:#888">(local)</small>';
-            const btnRem = it.avulsoId ? `<button type=button class="btn-mini btn-del" onclick="removerItemPedidoAvulso('${it.avulsoId}')">✕</button>` : '';
-            const nomeSafe = String(it.nome).replace(/'/g, '');
-            const destinoTxt = meta <= 0 ? '<span style="color:#666">Só estoque</span>' : (pedir > 0 ? `<b class="bad">Pedido: ${pedir} un</b>` : '<b class="ok">✓ OK</b>');
-            return `<tr>
-              <td>${esc(it.nome)}${badgeApresentacaoHtml(vinculo || it)}${seloBanco} ${btnRem}</td>
-              <td><select class="sel-sm" onchange="definirFornecedorProduto('${nomeSafe}', this.value)">${todosNomesForn.map(fn => `<option value="${esc(fn)}" ${fornAtual === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
-              <td><input class="input-sm" type=number min=0 value="${est}" onchange="setEstoqueAtual('${nomeSafe}', this.value);render()"></td>
-              <td><input class="input-sm" type=number min=0 value="${meta}" onchange="setMetaEstoque('${nomeSafe}', this.value);render()"></td>
-              <td>${destinoTxt}</td>
-              <td><button type=button class="btn-mini btn-edit" onclick="atualizarEstoqueItemBanco('${nomeSafe}')">💾 Salvar</button></td>
-            </tr>`;
-          }).join('')}
-        </table>
-        </div>`;
-      })()}
+      <label for=filtroRepo>Filtrar a tabela (nome, ID ou código de barras)</label>
+      <input id=filtroRepo type=search autocomplete="off" placeholder="🔍 Filtrar..." value="${esc(filtroEstoqueCatalogo)}" oninput="filtroEstoqueCatalogo=this.value;renderTabelaReposicao()">
+      <div id=tabelaReposicao class="table-wrap"></div>
     </div>
 
     <div class=card>
@@ -2314,14 +2147,13 @@ function render() {
       </div>
       ${Object.keys(itensPedidoPorForn).length ? Object.entries(itensPedidoPorForn).map(([forn, arr], idxF) => {
         const texto = `PEDIDO — ${lojaAtual} (${mesRank})\nFornecedor: ${forn}\n\n` +
-          arr.map(x => `• ${x.nome}${x.apresentacao ? ' [' + x.apresentacao + ']' : ''}${x.id ? ' (ID ' + x.id + ')' : ''}: pedir ${x.pedir} un (estoque: ${x.est}, meta: ${x.meta})`).join('\n');
+          arr.map(x => `• ${x.nome}${x.id !== null ? ' (ID ' + x.id + ')' : ''}: pedir ${x.pedir} un (estoque: ${x.est}, meta: ${x.meta})`).join('\n');
         const idTxt = 'pedidoTxt_' + idxF;
-        const fornEscJs = String(forn).replace(/'/g, "\\'");
         return `<div class="forn-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
             <b>🚚 ${esc(forn)} (${arr.length} item(ns))</b>
             <span>
-              <button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important" onclick="gerarPdfFornecedor('${fornEscJs}')">📄 Gerar PDF</button>
+              <button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important" onclick="gerarPdfFornecedor(${jsArg(forn)})">📄 Gerar PDF</button>
               <button type=button class="btn-mini btn-green" style="background:#0a8a3a;color:#fff!important" onclick="copiarPedidoTexto('${idTxt}')">📋 Copiar pedido</button>
             </span>
           </div>
@@ -2437,7 +2269,7 @@ function render() {
   if (tab === 'manual') {
     h = `<div class=card><h2>Manual do caixa</h2>
     <h3>1. Abrir o caixa</h3><p>No Painel, toque em <b>Abertura do caixa</b> e conte as cédulas e moedas com os botões + e −. Fica salvo automaticamente no banco de dados.</p>
-    <h3>2. Vender</h3><p>Toque em <b>Vender</b>, escreva o produto, quantidade e preço, escolha Pix, cartão ou dinheiro e aperte <b>Fazer a venda</b>. Cada venda sobe imediatamente para todos os dispositivos.</p>
+    <h3>2. Vender</h3><p>Toque em <b>Vender</b>, escreva o produto, quantidade e preço, escolha Pix, cartão ou dinheiro e aperte <b>Vender por carrinho</b>. Cada venda sobe imediatamente para todos os dispositivos.</p>
     <h3>3. Gasto, Sangria, Suprimento e Boleto</h3><p>Saídas acima do dinheiro em caixa são bloqueadas. O administrador pode retificar (✏️), excluir (🗑) ou clicar em <b>↩️ Desfazer</b> para reverter a última alteração.</p>
     <h3>4. Produtos e Atualização de Preço</h3><p>Na aba <b>Produtos</b>, use a busca para localizar um item, clique em <b>✏️ Preço/Editar</b> para alterar o valor direto no banco de dados (atualiza em todos os aparelhos na hora) ou cadastre novos produtos.</p>
     <h3>5. Multi-dispositivos</h3><p>Se o colaborador ou administrador sair do celular e abrir no computador, tudo o que foi salvo no banco carrega automaticamente. A última atualização sempre prevalece.</p>
@@ -2454,15 +2286,16 @@ function render() {
   if (tab === 'painel') montarContagem();
   if (tab === 'venda') mostrarCarrinho();
   if (tab === 'produtos') renderListaProdutos();
+  if (tab === 'pedidos') renderTabelaReposicao();
   colorirDinheiro();
 }
 
-function abrirModalProduto(idx) {
+function abrirModalProduto(ref) {
   if (!ehAdmin()) return;
-  const p = db.produtos[idx];
+  const p = resolverProduto(ref).prod;
   if (!p) return;
-  prodEditandoIdx = idx;
-  document.getElementById('modalProdInfo').textContent = `Preço atual: ${brl(p.preco)}`;
+  prodEditandoRef = refDe(p);
+  document.getElementById('modalProdInfo').textContent = `${temId(p) ? 'ID ' + p.id + ' • ' : ''}Preço atual: ${brl(p.preco)}`;
   document.getElementById('modalProdNome').value = p.nome || '';
   document.getElementById('modalProdCod').value = p.codigo || '';
   document.getElementById('modalProdPreco').value = Number(p.preco || 0).toFixed(2).replace('.', ',');
@@ -2471,85 +2304,55 @@ function abrirModalProduto(idx) {
 }
 
 function fecharModalProduto() {
-  prodEditandoIdx = null;
+  prodEditandoRef = null;
   document.getElementById('modalProduto').classList.remove('open');
-  if (renderPendente) {
-    renderPendente = false;
-    render();
-  }
+  if (renderPendente) { renderPendente = false; render(); }
 }
 
 async function salvarEdicaoProduto() {
-  if (!ehAdmin() || prodEditandoIdx === null) return;
-  const p = db.produtos[prodEditandoIdx];
+  if (!ehAdmin() || prodEditandoRef === null) return;
+  const ref = prodEditandoRef;
+  let p = resolverProduto(ref).prod;
   if (!p) return fecharModalProduto();
-
   const novoNome = document.getElementById('modalProdNome').value.trim();
   const novoCod = document.getElementById('modalProdCod').value.trim();
-  const novoPreco = parseValorBR(document.getElementById('modalProdPreco').value);
+  const novoPreco = parseDinheiro(document.getElementById('modalProdPreco').value);
   const m = document.getElementById('msgModalProd');
-
-  if (!novoNome || novoPreco <= 0) {
-    m.textContent = 'Preencha o nome e um preço maior que zero.';
-    m.style.color = '#d61f1f';
-    return;
-  }
-
+  const erro = t => { m.textContent = t; m.style.color = '#d61f1f'; };
+  if (!novoNome || novoPreco <= 0) return erro('Preencha o nome e um preço maior que zero.');
   const antes = structuredCloneSafe(p);
-
-  if (p.id && sessaoCaixa) {
+  if (temId(p)) {
+    if (!estaOnlineELogado()) return erro('🔴 Sem conexão ou sem login: o preço não foi alterado.');
     m.textContent = 'Salvando no banco de dados...';
     m.style.color = '#1565c0';
-    const res = await atualizarProdutoSupa(p.id, {
-      nome: novoNome,
-      codigo_barras: novoCod,
-      preco_venda: novoPreco
-    });
-    if (!res.ok) {
-      m.textContent = '🔴 Erro ao atualizar no banco: ' + res.msg;
-      m.style.color = '#d61f1f';
-      return;
-    }
+    const res = await atualizarProdutoSupa(p.id, { nome: novoNome, codigo_barras: novoCod, preco_venda: novoPreco });
+    if (!res.ok) return erro('🔴 Erro ao atualizar no banco: ' + res.msg);
+    p = db.produtos.find(x => x.id === antes.id) || p;
   }
-
   p.nome = novoNome;
   p.codigo = novoCod;
   p.preco = novoPreco;
-
-  registrarUndo({
-    tipo: 'editar_prod',
-    antes,
-    depoisNome: novoNome,
-    resumo: `Produto "${novoNome}" alterado de ${brl(antes.preco)} para ${brl(novoPreco)}`
-  });
-
+  registrarUndo({ tipo: 'editar_prod', antes, depoisNome: novoNome, resumo: `Produto "${novoNome}" alterado de ${brl(antes.preco)} para ${brl(novoPreco)}` });
   save();
   fecharModalProduto();
   render();
-  mostrarMsgAcao(`✓ Produto "${novoNome}" atualizado para ${brl(novoPreco)} em todos os aparelhos.`, '#0a8a3a');
+  mostrarMsgAcao(`✓ "${novoNome}" atualizado para ${brl(novoPreco)} ${temId(antes) ? 'no banco' : 'só neste aparelho'}.`, temId(antes) ? '#0a8a3a' : '#ef6c00');
 }
 
-function abrirModalRetificar(k, i) {
+function abrirModalRetificar(k, id) {
   if (!ehAdmin()) return;
-  const item = db[k] && db[k][i];
+  const item = (db[k] || []).find(x => x.client_id === id);
   if (!item) return;
-  itemRetificando = { k, i };
+  itemRetificando = { k, id };
   const titulos = { vendas: 'Retificar venda', gastos: 'Retificar gasto', sangrias: 'Retificar sangria / boleto', suprimentos: 'Retificar suprimento' };
   document.getElementById('modalRetTitulo').textContent = titulos[k] || 'Retificar lançamento';
   document.getElementById('modalRetInfo').textContent = `Data: ${item.data} • Valor atual: ${brl(item.valor)}${k === 'vendas' ? ' (' + item.pag + ')' : ''}`;
   document.getElementById('modalRetLabelDesc').textContent = k === 'vendas' ? 'Produto / Descrição' : 'Descrição / Motivo';
   document.getElementById('modalRetDesc').value = k === 'vendas' ? (item.produto || '') : (item.desc || '');
-  const detWrap = document.getElementById('modalRetDetWrap');
-  if (k === 'gastos') {
-    detWrap.style.display = 'block';
-    document.getElementById('modalRetDet').value = item.det || '';
-  } else {
-    detWrap.style.display = 'none';
-    document.getElementById('modalRetDet').value = '';
-  }
+  document.getElementById('modalRetDetWrap').style.display = k === 'gastos' ? 'block' : 'none';
+  document.getElementById('modalRetDet').value = k === 'gastos' ? (item.det || '') : '';
   document.getElementById('modalRetVal').value = Number(item.valor || 0).toFixed(2).replace('.', ',');
-  const m = document.getElementById('msgRetificar');
-  m.textContent = '';
+  document.getElementById('msgRetificar').textContent = '';
   document.getElementById('modalRetificar').classList.add('open');
 }
 
@@ -2578,13 +2381,13 @@ function montarPayloadLanc(k, item) {
 
 function salvarRetificacao() {
   if (!ehAdmin() || !itemRetificando) return;
-  const { k, i } = itemRetificando;
-  const item = db[k] && db[k][i];
+  const { k, id } = itemRetificando;
+  const item = (db[k] || []).find(x => x.client_id === id);
   if (!item) return fecharModalRetificar();
 
   const novaDesc = document.getElementById('modalRetDesc').value.trim();
   const novoDet = document.getElementById('modalRetDet').value.trim();
-  const novoVal = parseValorBR(document.getElementById('modalRetVal').value);
+  const novoVal = parseDinheiro(document.getElementById('modalRetVal').value);
   const m = document.getElementById('msgRetificar');
 
   if (!novaDesc || novoVal <= 0) {
@@ -2609,7 +2412,6 @@ function salvarRetificacao() {
     return;
   }
 
-  if (!item.client_id) item.client_id = uid(k);
   const antes = structuredCloneSafe(item);
   const payloadAntes = montarPayloadLanc(k, antes);
 
@@ -2675,33 +2477,22 @@ function encherMemoria() {
   });
 }
 
-function excluirItem(k, i) {
+function excluirItem(k, id) {
   if (!ehAdmin()) return;
-  const item = db[k] && db[k][i];
-  if (!item) return;
-
+  const i = (db[k] || []).findIndex(x => x.client_id === id);
+  if (i < 0) { render(); return mostrarMsgAcao('A lista mudou. Confira e tente novamente.', '#d61f1f'); }
+  const item = db[k][i];
   if (k === 'suprimentos' || (k === 'vendas' && item.pag === 'dinheiro')) {
-    const saldoProjetado = saldoCaixaData(item.data) - (+item.valor || 0);
-    if (saldoProjetado < -0.001) {
-      mostrarMsgAcao(`Bloqueado! Excluir esta entrada (${brl(item.valor)}) deixaria o caixa de ${item.data} negativo (${brl(saldoProjetado)}). Exclua ou retifique primeiro a sangria/boleto/gasto vinculada.`, '#d61f1f');
-      return;
-    }
+    const proj = saldoCaixaData(item.data) - (+item.valor || 0);
+    if (proj < -0.001) return mostrarMsgAcao(`Bloqueado! Excluir esta entrada (${brl(item.valor)}) deixaria o caixa de ${item.data} negativo (${brl(proj)}). Exclua ou retifique primeiro a sangria/boleto/gasto vinculada.`, '#d61f1f');
   }
-
   if (!confirm(`Excluir este lançamento (${brl(item.valor)})?`)) return;
   const antes = structuredCloneSafe(item);
-  if (!antes.client_id) antes.client_id = uid(k);
-  registrarUndo({
-    tipo: 'excluir_lanc',
-    k,
-    antes,
-    payloadAntes: montarPayloadLanc(k, antes),
-    resumo: `Exclusão de ${brl(antes.valor)}`
-  });
-
-  if (item.client_id) excluirLancamentoSupa(item.client_id);
-  db[k].splice(i, 1);
+  registrarUndo({ tipo: 'excluir_lanc', k, antes, payloadAntes: montarPayloadLanc(k, antes), resumo: `Exclusão de ${brl(antes.valor)}` });
+  const atual = db[k].findIndex(x => x.client_id === id);
+  if (atual >= 0) db[k].splice(atual, 1);
   save();
+  excluirLancamentoSupa(id);
   render();
   mostrarMsgAcao('✓ Lançamento excluído.', '#0a8a3a');
 }
@@ -2781,7 +2572,7 @@ function buscarGranel(termo) {
     return;
   }
   resEl.innerHTML = achados.length
-    ? achados.slice(0, 10).map(p => `<button type=button style="display:block;width:100%;text-align:left;margin:4px 0;padding:10px;border-radius:10px" onclick="selecionarGranel('${String(p.codigo).replace(/'/g, '')}')"><b>#${numeroCurtoGranel(p.codigo)}</b> ${esc(p.nome)} (${esc(p.codigo)}) — <b>${brl(p.preco)}/kg</b></button>`).join('')
+    ? achados.slice(0, 10).map(p => `<button type=button style="display:block;width:100%;text-align:left;margin:4px 0;padding:10px;border-radius:10px" onclick="selecionarGranel(${jsArg(p.codigo)})"><b>#${numeroCurtoGranel(p.codigo)}</b> ${esc(p.nome)} (${esc(p.codigo)}) — <b>${brl(p.preco)}/kg</b></button>`).join('')
     : '<p class=bad>Ração a granel não encontrada (use 01–50, 2000000001–2000000050 ou nome).</p>';
 }
 
@@ -2809,7 +2600,7 @@ function selecionarGranel(codigo) {
 
 function calcGranelPorValor() {
   const precoKg = _granelItemAtual ? Number(_granelItemAtual.preco || 0) : (+(document.getElementById('granelPrecoKg') || {}).value || 0);
-  const valorPago = parseValorBR((document.getElementById('granelValorPago') || {}).value || '');
+  const valorPago = parseDinheiro((document.getElementById('granelValorPago') || {}).value || '');
   const kgEl = document.getElementById('granelKg');
   const totEl = document.getElementById('granelTotal');
   if (precoKg > 0 && valorPago > 0) {
@@ -2835,17 +2626,11 @@ function calcGranelPorKg() {
   calcTroco();
 }
 
-function marcarPayGranel() {
-  const bs = document.querySelectorAll('#payGranel button');
-  bs.forEach(b => b.classList.remove('on'));
-  const mapa = { pix: 0, cartao: 1, dinheiro: 2 };
-  if (bs[mapa[pay]]) bs[mapa[pay]].classList.add('on');
-}
 
 function montarItemGranelAtual() {
   if (!_granelItemAtual) return null;
   const precoKg = Number(_granelItemAtual.preco || 0);
-  const valorPago = parseValorBR((document.getElementById('granelValorPago') || {}).value || '');
+  const valorPago = parseDinheiro((document.getElementById('granelValorPago') || {}).value || '');
   let kg = +(document.getElementById('granelKg') || {}).value || 0;
   let total = 0;
   if (precoKg <= 0) return null;
@@ -2865,61 +2650,30 @@ function montarItemGranelAtual() {
   };
 }
 
-function renderResumoCarrinhoGranel() {
-  const el = document.getElementById('granelCarrinhoResumo');
-  if (!el) return;
-  if (!carrinho.length) { el.innerHTML = ''; return; }
-  const tot = carrinho.reduce((a, x) => a + (+x.valor || 0), 0);
-  el.innerHTML = `<div class="undo-bar"><span><b>Carrinho da venda (${carrinho.length} item(ns)):</b> ${brl(tot)}</span><button type="button" class="btn-mini btn-edit" onclick="tab='venda';render()">Ir para Vender</button></div>`;
-}
 
 function adicionarGranelNaVenda() {
-  if (!exigirOnlineLogado('msgGranel')) return;
+  if (!exigirOnlineLogado('msgVenda')) return false;
   const item = montarItemGranelAtual();
-  const msg = document.getElementById('msgGranel');
+  const msg = document.getElementById('msgVenda');
   if (!item) {
-    if (msg) {
-      msg.textContent = '🔴 Selecione a ração a granel e informe o valor em R$ ou peso em kg.';
-      msg.style.color = '#d61f1f';
-    }
-    return;
+    if (msg) { msg.textContent = '🔴 Selecione a ração a granel e informe o valor em R$ ou peso em kg.'; msg.style.color = '#d61f1f'; }
+    return false;
   }
   carrinho.push(item);
   lembrar('prod', item.produto);
-  const vEl = document.getElementById('granelValorPago');
-  if (vEl) vEl.value = '';
-  renderResumoCarrinhoGranel();
-  if (msg) {
-    msg.textContent = `✅ Somado à venda: ${item.produto} = ${brl(item.valor)}. Pode adicionar outro ou ir em Vender.`;
-    msg.style.color = '#0a8a3a';
-  }
+  // limpa a seleção para o mesmo item não entrar de novo ao fechar a venda
+  _granelItemAtual = null;
+  ['granelBusca', 'granelNome', 'granelPrecoKg', 'granelValorPago'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+  const kg = document.getElementById('granelKg');
+  if (kg) kg.value = 1;
+  const tot = document.getElementById('granelTotal');
+  if (tot) tot.textContent = brl(0);
+  mostrarCarrinho();
+  calcTroco();
+  if (msg) { msg.textContent = `✅ Somado à venda: ${item.produto} = ${brl(item.valor)}.`; msg.style.color = '#0a8a3a'; }
+  return true;
 }
 
-function venderGranel() {
-  if (!exigirOnlineLogado('msgGranel')) return;
-  const atual = montarItemGranelAtual();
-  const itens = [...carrinho];
-  if (atual) itens.push(atual);
-  const msg = document.getElementById('msgGranel');
-  if (!itens.length) {
-    if (msg) {
-      msg.textContent = '🔴 Selecione a ração a granel e informe o valor em R$ ou peso em kg.';
-      msg.style.color = '#d61f1f';
-    }
-    return;
-  }
-  const total = itens.reduce((a, x) => a + (+x.valor || 0), 0);
-  const nome = itens.map(x => x.produto).join(' + ');
-  const qtdTot = itens.reduce((a, x) => a + (+x.qtd || 0), 0);
-  const cid = uid('venda');
-  db.vendas.push({ client_id: cid, data, produto: nome, qtd: qtdTot, preco: total, valor: total, pag: pay });
-  gravarLancamentoSupa({ client_id: cid, tipo: 'venda', data, produto: nome, quantidade: qtdTot, preco: total, valor: total, pagamento: pay });
-  carrinho = [];
-  _granelItemAtual = null;
-  save();
-  tab = meuPapel === 'colaborador' ? 'venda' : 'painel';
-  render();
-}
 
 async function acharProduto(t) {
   clearTimeout(_buscaTimer);
@@ -2931,15 +2685,19 @@ async function acharProdutoAgora(t) {
   const codGranel = normalizarCodigoGranel(t);
   let rs = await buscarProdutoSupa(codGranel || t);
   if (!rs.length) {
-    const q = t.trim().toLowerCase();
-    rs = db.produtos.filter(p => p.nome.toLowerCase().includes(q) || (p.codigo && String(p.codigo) === t.trim())).map(p => ({
-      nome: p.nome, apresentacao: '', preco_venda: p.preco
-    }));
+    const q = semAcento(t);
+    rs = db.produtos.filter(p => semAcento(nomeCompleto(p)).includes(q) || (p.codigo && String(p.codigo) === t.trim()))
+      .map(p => ({ id: p.id, nome: p.nome, apresentacao: p.apresentacao, codigo_barras: p.codigo, preco_venda: p.preco, estoque: p.estoqueBanco }));
   }
   const d = document.getElementById('resultadosProduto');
-  if (!d) return;
+  const inp = document.getElementById('prod');
+  if (!d || !inp || inp.value !== t) return; // resposta atrasada
   d.innerHTML = rs.length
-    ? rs.map(x => `<button type=button style="display:block;width:100%;text-align:left;margin:4px 0;padding:10px;border-radius:10px" onclick="document.getElementById('prod').value='${String(x.nome).replace(/'/g, '')}';document.getElementById('preco').value=${x.preco_venda || 0};document.getElementById('resultadosProduto').innerHTML='';calcDesconto()">${esc(x.nome)} ${esc(x.apresentacao || '')} — <b>${brl(x.preco_venda || 0)}</b></button>`).join('')
+    ? `<div class="busca-dropdown">${rs.map(x => {
+        const ref = temId(x) ? 'id:' + x.id : x.nome;
+        const info = [temId(x) ? 'ID ' + x.id : '', x.codigo_barras, x.estoque !== undefined && x.estoque !== null ? 'estoque ' + x.estoque : ''].filter(Boolean).map(esc).join(' • ');
+        return `<button type=button onclick="selecionarProdutoVenda(${jsArg(ref)}, ${Number(x.preco_venda) || 0})"><b>${esc(x.nome)}</b> ${esc(x.apresentacao || '')} — <b>${brl(x.preco_venda || 0)}</b><br><small style="color:#666">${info}</small></button>`;
+      }).join('')}</div>`
     : '<p class=bad>Produto não encontrado no banco. Pode digitar o preço na mão.</p>';
 }
 
@@ -3047,12 +2805,7 @@ function alternarModoVenda(modo) {
 
 function adicionarItemUnificado() {
   if (tipoDesc === 'granel') {
-    adicionarGranelNaVenda();
-    const bEl = document.getElementById('granelBusca');
-    const kgEl = document.getElementById('granelKg');
-    if (kgEl) kgEl.value = 1;
-    if (bEl) { bEl.value = ''; bEl.focus(); }
-    calcGranelPorKg();
+    if (adicionarGranelNaVenda()) document.getElementById('granelBusca').focus();
   } else {
     adicionarCarrinho();
     const pEl = document.getElementById('prod');
@@ -3105,46 +2858,6 @@ function venderPorCarrinho() {
   render();
 }
 
-function vender() {
-  if (!exigirOnlineLogado('msgVenda')) return;
-  const itens = [...carrinho];
-  const it = itemAtual();
-  if (it.produto && it.qtd > 0 && it.preco > 0) itens.push(it);
-  const m = document.getElementById('msgVenda');
-  if (!itens.length) {
-    if (m) {
-      m.textContent = '🔴 Adicione pelo menos um produto.';
-      m.style.color = '#d61f1f';
-    }
-    return;
-  }
-  const total = itens.reduce((a, x) => a + x.valor, 0);
-  const pPix = +(document.getElementById('partePix').value) || 0;
-  const pCar = +(document.getElementById('parteCartao').value) || 0;
-  const pDin = +(document.getElementById('parteDinheiro').value) || 0;
-  let partes = [['pix', pPix], ['cartao', pCar], ['dinheiro', pDin]].filter(x => x[1] > 0);
-  const soma = partes.reduce((a, x) => a + x[1], 0);
-  if (partes.length && Math.abs(soma - total) > 0.01) {
-    if (m) {
-      m.textContent = '🔴 Pagamento dividido não fecha: total ' + brl(total) + ', você digitou ' + brl(soma) + '.';
-      m.style.color = '#d61f1f';
-    }
-    return;
-  }
-  if (!partes.length) partes = [[pay, total]];
-  const nome = itens.map(x => x.produto + ' (' + x.qtd + 'x)').join(' + ');
-  const qtdTot = itens.reduce((a, x) => a + x.qtd, 0);
-  partes.forEach(([pg, valor]) => {
-    const cid = uid('venda');
-    db.vendas.push({ client_id: cid, data, produto: nome, qtd: qtdTot, preco: total, valor, pag: pg });
-    gravarLancamentoSupa({ client_id: cid, tipo: 'venda', data, produto: nome, quantidade: qtdTot, preco: total, valor, pagamento: pg });
-  });
-  itens.forEach(x => lembrar('prod', x.produto));
-  carrinho = [];
-  save();
-  tab = meuPapel === 'colaborador' ? 'venda' : 'painel';
-  render();
-}
 
 function lancar(k) {
   if (!exigirOnlineLogado(k === 'sangrias' ? 'msgSangria' : 'msgGasto')) return;
@@ -3209,7 +2922,7 @@ function suprimento() {
   const c = document.getElementById('valorSuprimento');
   const d = document.getElementById('descSuprimento');
   const m = document.getElementById('msgSuprimento');
-  const v = parseValorBR(c ? c.value : '');
+  const v = parseDinheiro(c ? c.value : '');
   const descTxt = (d && d.value.trim()) ? d.value.trim() : 'Complemento de caixa';
   if (v <= 0) {
     if (m) {
@@ -3234,7 +2947,7 @@ function boleto() {
   if (!exigirOnlineLogado('msgBoleto')) return;
   const campo = document.getElementById('valorBoleto');
   const msg = document.getElementById('msgBoleto');
-  const valor = parseValorBR(campo ? campo.value : '');
+  const valor = parseDinheiro(campo ? campo.value : '');
   if (valor <= 0) {
     if (msg) {
       msg.textContent = 'Digite o valor do boleto no campo acima, ex.: 150,00';
@@ -3265,67 +2978,33 @@ function boleto() {
 }
 
 async function produto() {
-  const pnEl = document.getElementById('pn');
-  const pcEl = document.getElementById('pc');
-  const ppEl = document.getElementById('pp');
-  if (!pnEl || !pnEl.value.trim()) return;
-  const dados = {
-    nome: pnEl.value.trim(),
-    codigo_barras: (pcEl ? pcEl.value : '').trim(),
-    preco_venda: +(ppEl ? ppEl.value : 0) || 0,
-    estoque: 1,
-    ativo: true,
-    categoria: 'Outros'
-  };
-  if (sessaoCaixa) {
-    try {
-      const r = await supaFetch('/rest/v1/produtos', {
-        method: 'POST',
-        headers: { Prefer: 'return=representation' },
-        body: JSON.stringify(dados)
-      });
-      if (r.ok) {
-        const j = await r.json();
-        db.produtos.push({ id: j[0] && j[0].id, nome: dados.nome, codigo: dados.codigo_barras, preco: dados.preco_venda });
-        db.produtos.sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
-        save();
-        render();
-        const m = document.getElementById('msgProduto');
-        if (m) { m.textContent = '✅ Produto salvo no banco de dados e sincronizado.'; m.style.color = '#168a2e'; }
-        return;
-      }
-      const e = await r.json().catch(() => ({}));
-      const m = document.getElementById('msgProduto');
-      if (m) {
-        m.textContent = '🔴 Não salvou no banco: ' + (e.message || r.status) + '. Confira se está logado como administrador na aba Conta.';
-        m.style.color = '#d61f1f';
-      }
-    } catch (e) {
-      const m = document.getElementById('msgProduto');
-      if (m) { m.textContent = '🔴 Erro de conexão: ' + e.message; m.style.color = '#d61f1f'; }
-    }
-    return;
-  }
-  const m = document.getElementById('msgProduto');
-  if (m) {
-    m.textContent = '🔴 Você não está logado. Entre na aba Conta primeiro, depois salve o produto.';
-    m.style.color = '#d61f1f';
-  }
-}
-
-async function apagarProduto(i) {
-  if (!ehAdmin()) return;
-  const p = db.produtos[i];
-  if (!p) return;
-  if (!confirm('Apagar o produto "' + p.nome + '"?')) return;
-  if (p.id && sessaoCaixa) {
-    try {
-      await supaFetch('/rest/v1/produtos?id=eq.' + p.id, { method: 'DELETE' });
-    } catch (_e) {}
-  }
-  db.produtos.splice(i, 1);
+  const val = id => ((document.getElementById(id) || {}).value || '').trim();
+  const dizer = (t, c) => { const m = document.getElementById('msgProduto'); if (m) { m.textContent = t; m.style.color = c; } };
+  const dados = { nome: val('pn'), codigo_barras: val('pc'), preco_venda: +val('pp') || 0, estoque: 1, ativo: true, categoria: 'Outros' };
+  if (!dados.nome) return dizer('Digite o nome do produto.', '#d61f1f');
+  if (!estaOnlineELogado()) return dizer('🔴 Você está sem conexão ou não logado. O produto não foi salvo.', '#d61f1f');
+  const res = await gravarProduto('POST', '', dados);
+  if (!res.ok) return dizer('🔴 Não salvou no banco: ' + res.msg, '#d61f1f');
+  db.produtos.push({ id: res.linha.id, nome: dados.nome, codigo: dados.codigo_barras, preco: dados.preco_venda, estoqueBanco: res.linha.estoque, apresentacao: res.linha.apresentacao || '' });
+  db.produtos.sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
   save();
   render();
+  dizer('✅ Produto salvo no banco de dados.', '#168a2e');
+}
+
+async function apagarProduto(ref) {
+  if (!ehAdmin()) return;
+  const p = resolverProduto(ref).prod;
+  if (!p || !confirm('Apagar o produto "' + nomeCompleto(p) + '"?')) return;
+  if (temId(p)) {
+    if (!exigirOnlineLogado('msgAcao')) return;
+    const res = await gravarProduto('DELETE', '?id=eq.' + encodeURIComponent(p.id), {});
+    if (!res.ok) return mostrarMsgAcao('🔴 Não apagou no banco: ' + res.msg, '#d61f1f');
+  }
+  db.produtos = db.produtos.filter(x => temId(p) ? x.id !== p.id : x !== p);
+  save();
+  render();
+  mostrarMsgAcao('✓ Produto apagado.', '#0a8a3a');
 }
 
 function chaveConfLoja(dt) {
@@ -3503,42 +3182,231 @@ function totalizar() {
   }
 }
 
+function jsArg(v) {
+  return esc(JSON.stringify(String(v ?? '')));
+}
+
+function parseDinheiro(v) {
+  const s = String(v || '').replace(/[^0-9,.-]/g, '');
+  if (!s.includes(',') && /^\d{1,3}(\.\d{3})+$/.test(s)) return parseFloat(s.replace(/\./g, '')) || 0;
+  return parseValorBR(s);
+}
+
+function produtosBanco() {
+  return Array.isArray(db.produtos) ? db.produtos : [];
+}
+
+function temId(p) {
+  return !!p && p.id !== undefined && p.id !== null && String(p.id) !== '';
+}
+
+function refDe(p) {
+  return temId(p) ? 'id:' + p.id : String((p && p.nome) || '');
+}
+
+function nomeCompleto(p) {
+  const a = String(p.apresentacao || '').trim();
+  return (a && !semAcento(p.nome).includes(semAcento(a))) ? `${p.nome} [${a}]` : p.nome;
+}
+
+function resolverProduto(ref) {
+  const bruto = String((ref && typeof ref === 'object') ? refDe(ref) : (ref || '')).trim();
+  const lista = produtosBanco();
+  const nada = { prod: null, conflito: false };
+  if (!bruto) return nada;
+  if (bruto.startsWith('id:')) return { prod: lista.find(p => String(p.id) === bruto.slice(3)) || null, conflito: false };
+  const curto = bruto.match(/^#(\d{2})\s+/);
+  const longo = bruto.match(/\((20000000\d{2})\)\s*$/);
+  const cod = longo ? longo[1] : (curto ? '20000000' + curto[1] : (/^\d{8,}$/.test(bruto) ? bruto : ''));
+  if (cod) {
+    const c = lista.filter(p => String(p.codigo || '') === cod);
+    if (c.length) return { prod: c.length === 1 ? c[0] : null, conflito: c.length > 1 };
+  }
+  const limpo = semAcento(bruto.replace(/^#\d{2}\s+/, '').replace(/\s*\(20000000\d{2}\)\s*$/, ''));
+  if (!limpo) return nada;
+  let c = lista.filter(p => semAcento(nomeCompleto(p)) === limpo);
+  if (!c.length) c = lista.filter(p => semAcento(p.nome) === limpo);
+  return { prod: c.length === 1 ? c[0] : null, conflito: c.length > 1 };
+}
+
+function nomeDeRef(ref) {
+  const p = resolverProduto(ref).prod;
+  return p ? nomeCompleto(p) : String(ref || '');
+}
+
+function lerPorProduto(mapa, ref) {
+  const vazio = v => v === undefined || v === null || v === '';
+  const p = resolverProduto(ref).prod;
+  if (!p || !temId(p)) return mapa[chaveEstLoja(p ? p.nome : ref)];
+  const v = mapa[(lojaAtual || LOJA_PADRAO) + '|id:' + p.id];
+  if (!vazio(v)) return v;
+  // dado antigo gravado por nome: só é herdado quando o nome identifica um único produto
+  const homonimos = produtosBanco().filter(x => semAcento(x.nome) === semAcento(p.nome)).length;
+  return homonimos === 1 ? mapa[chaveEstLoja(p.nome)] : undefined;
+}
+
+function chaveProduto(ref) {
+  const p = resolverProduto(ref).prod;
+  if (p && temId(p)) return (lojaAtual || LOJA_PADRAO) + '|id:' + p.id;
+  return chaveEstLoja(p ? p.nome : ref);
+}
+
+function removerSaco(id) {
+  const idx = (db.sacosAbertos || []).findIndex(s => s.id === id);
+  if (idx < 0) return false;
+  const s = db.sacosAbertos[idx];
+  setEstoqueAtual(s.produto, getEstoqueAtual(s.produto) + (+s.qtd || 1));
+  db.sacosAbertos.splice(idx, 1);
+  db.historicoUndo = db.historicoUndo.filter(u => !(u.tipo === 'abrir_saco' && u.id === id));
+  save();
+  if (s.remoto) excluirLancamentoSupa(s.id);
+  return true;
+}
+
+async function gravarProduto(method, filtro, corpo) {
+  const body = Object.assign({}, corpo);
+  const ignoradas = [];
+  for (let i = 0; i < 6; i++) {
+    let r;
+    try {
+      r = await supaFetch('/rest/v1/produtos' + filtro, { method, headers: { Prefer: 'return=representation' }, body: method === 'DELETE' ? undefined : JSON.stringify(body) });
+    } catch (_e) {
+      return { ok: false, msg: 'Sem conexão com o banco.', ignoradas };
+    }
+    const j = await r.json().catch(() => null);
+    if (r.ok) {
+      if (!Array.isArray(j) || !j.length) return { ok: false, msg: 'O banco não alterou nenhum registro (permissão/RLS ou item inexistente).', ignoradas };
+      return { ok: true, linha: j[0], ignoradas };
+    }
+    const texto = (j && j.message) || ('Erro HTTP ' + r.status);
+    const m = texto.match(/'([a-z_]+)' column|column (?:produtos\.)?"?([a-z_]+)"? (?:of relation .* )?does not exist/i);
+    const col = m && (m[1] || m[2]);
+    if (col && col in body) { delete body[col]; ignoradas.push(col); if (Object.keys(body).length) continue; }
+    return { ok: false, msg: texto, ignoradas };
+  }
+  return { ok: false, msg: 'Schema incompatível.', ignoradas };
+}
+
+async function salvarReposicaoNoBanco(prod, ref) {
+  const est = getEstoqueAtual(ref);
+  const meta = getMetaEstoque(ref);
+  const res = await gravarProduto('PATCH', '?id=eq.' + encodeURIComponent(prod.id), { estoque: est, meta_estoque: meta, fornecedor: detectarFornecedor(ref) });
+  if (!res.ok) return { ok: false, cor: '#d61f1f', texto: `🔴 "${nomeCompleto(prod)}" NÃO foi salvo no banco (segue local): ${res.msg}` };
+  const atual = produtosBanco().find(p => String(p.id) === String(prod.id)) || prod;
+  if (!res.ignoradas.includes('estoque')) atual.estoqueBanco = est;
+  if (!res.ignoradas.includes('meta_estoque')) atual.metaBanco = meta;
+  save();
+  if (res.ignoradas.length) return { ok: true, parcial: true, cor: '#ef6c00', texto: `⚠️ "${nomeCompleto(prod)}" salvo em parte: o banco não tem a(s) coluna(s) ${res.ignoradas.join(', ')} (ficam só neste aparelho).` };
+  return { ok: true, cor: '#0a8a3a', texto: `✓ "${nomeCompleto(prod)}" salvo no banco (estoque ${est}, meta ${meta}).` };
+}
+
+function situacaoBanco(it) {
+  if (it.conflito) return '<span class="badge badge-red">conflito</span>';
+  const p = it.id !== null ? resolverProduto(it.ref).prod : null;
+  if (!p) return '<span class="badge">local</span>';
+  const est = getEstoqueAtual(it.ref), meta = getMetaEstoque(it.ref);
+  const difEst = Number(p.estoqueBanco || 0) !== est;
+  const difMeta = p.metaBanco !== undefined && Number(p.metaBanco || 0) !== meta;
+  return (difEst || difMeta) ? '<span class="badge badge-amber">pendente</span>' : '<span class="badge badge-green">banco</span>';
+}
+
+function itensAlteradosNoAparelho() {
+  return obterUniversoReposicao(mesRank).universo.filter(it => {
+    if (it.id === null) return false;
+    const informado = lerPorProduto(db.estoqueLoja, it.ref) !== undefined || lerPorProduto(db.metasLoja, it.ref) !== undefined;
+    return informado && situacaoBanco(it).includes('pendente');
+  });
+}
+
+function renderTabelaReposicao() {
+  const box = document.getElementById('tabelaReposicao');
+  if (!box) return;
+  const q = semAcento(filtroEstoqueCatalogo);
+  const { universo } = obterUniversoReposicao(mesRank);
+  const fornecedores = ['Sem fornecedor', ...db.fornecedores.map(f => f.nome)];
+  const falta = it => Math.max(0, getMetaEstoque(it.ref) - getEstoqueAtual(it.ref));
+  const lista = universo
+    .filter(it => q
+      ? semAcento(`${it.nome} ${it.codigo} ${it.id ?? ''}`).includes(q)
+      : (it.avulsoId || it.qtd > 0 || getMetaEstoque(it.ref) > 0 || getEstoqueAtual(it.ref) > 0))
+    .map(it => ({ it, f: falta(it) }))
+    .sort((a, b) => (b.f > 0) - (a.f > 0) || a.it.nome.localeCompare(b.it.nome));
+  if (!lista.length) { box.innerHTML = '<p style="color:#666">Nenhum item. Use a pesquisa acima ou o filtro.</p>'; return; }
+  box.innerHTML = `<table class="tab-resp"><thead><tr><th>Produto / Ração</th><th>Fornecedor</th><th>Estoque agora</th><th>Meta</th><th>Destino</th><th>Ação</th></tr></thead><tbody>${lista.slice(0, 80).map(({ it }) => {
+    const est = getEstoqueAtual(it.ref), meta = getMetaEstoque(it.ref), pedir = falta(it);
+    const forn = detectarFornecedor(it.ref);
+    const destino = it.conflito ? '<b class="bad">Escolha a variação</b>' : (meta <= 0 ? '<span style="color:#666">Só estoque</span>' : (pedir > 0 ? `<b class="bad">Pedido: ${pedir} un</b>` : '<b class="ok">✓ OK</b>'));
+    const trava = it.conflito ? 'disabled' : '';
+    const meta_ = [it.id !== null ? 'ID ' + it.id : '', it.apresentacao, it.codigo].filter(Boolean).map(esc).join(' • ');
+    return `<tr>
+      <td data-label="Produto"><b>${esc(it.nome)}</b><br><small style="color:#666">${meta_}</small> ${situacaoBanco(it)}</td>
+      <td data-label="Fornecedor"><select class="sel-sm" ${trava} onchange="definirFornecedorProduto(${jsArg(it.ref)}, this.value)">${fornecedores.map(fn => `<option value="${esc(fn)}" ${forn === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
+      <td data-label="Estoque agora"><input class="input-sm" ${trava} type=number min=0 value="${est}" onchange="setEstoqueAtual(${jsArg(it.ref)}, this.value);render()"></td>
+      <td data-label="Meta"><input class="input-sm" ${trava} type=number min=0 value="${meta}" onchange="setMetaEstoque(${jsArg(it.ref)}, this.value);render()"></td>
+      <td data-label="Destino">${destino}</td>
+      <td data-label="Ação"><button type=button class="btn-mini btn-edit" ${trava} onclick="atualizarEstoqueItemBanco(${jsArg(it.ref)})">💾 Salvar</button>${it.avulsoId ? ` <button type=button class="btn-mini btn-del" title="Tirar da lista" onclick="removerItemPedidoAvulso(${jsArg(it.avulsoId)})">✕</button>` : ''}</td>
+    </tr>`;
+  }).join('')}</tbody></table>${lista.length > 80 ? `<p style="color:#666">Mostrando 80 de ${lista.length}. Use o filtro para achar os demais (os pedidos consideram todos).</p>` : ''}`;
+}
+
+async function supaTudo(path) {
+  const todos = [];
+  for (let i = 0; i < 100; i++) {
+    const r = await supaFetch(path + '&limit=1000&offset=' + todos.length, { method: 'GET', headers: { Prefer: 'count=exact' } });
+    if (!r.ok) return r;
+    const j = await r.json();
+    if (!Array.isArray(j) || !j.length) break;
+    todos.push(...j);
+    const total = Number(String((r.headers && r.headers.get('content-range')) || '').split('/')[1]);
+    if (total ? todos.length >= total : j.length < 1000) break;
+  }
+  return { ok: true, json: async () => todos };
+}
+
+function ehLinhaSaco(x) {
+  return String(x.descricao || '').startsWith(PREFIXO_SACO) && !(+x.valor);
+}
+
+function sacoDeLinha(x) {
+  return { id: x.client_id || ('sid_' + x.id), remoto: true, data: x.data, hora: '', loja: x.loja || lojaAtual, produto: String(x.descricao).slice(PREFIXO_SACO.length), qtd: +(x.quantidade || 1) };
+}
+
+function selecionarProdutoVenda(ref, preco) {
+  const p = resolverProduto(ref).prod;
+  const inp = document.getElementById('prod');
+  if (inp) inp.value = p ? nomeCompleto(p) : ref;
+  document.getElementById('preco').value = preco || 0;
+  document.getElementById('resultadosProduto').innerHTML = '';
+  calcDesconto();
+}
+
+function produtoDeLinha(p) {
+  return { id: p.id, nome: p.nome, codigo: p.codigo_barras || '', preco: +p.preco_venda || 0, estoqueBanco: p.estoque, metaBanco: p.meta_estoque, fornecedorBanco: p.fornecedor || '', apresentacao: p.apresentacao || '' };
+}
+
 try { if (localStorage.getItem('caixa-side-collapsed') === '1') document.getElementById('appShell').classList.add('sidebar-collapsed'); } catch (_e) {}
 render();
 function checarOrtografiaCampo(el) {
-  if (!el || el.type === 'password' || el.type === 'number' || el.type === 'date' || el.type === 'month') return;
+  if (!el || !CAMPOS_TEXTO.test(el.id || '')) return;
   el.setAttribute('spellcheck', 'true');
   el.setAttribute('lang', 'pt-BR');
-  const val = String(el.value || '').trim();
-  const hintId = 'spell_' + (el.id || el.name || '');
-  let hintEl = hintId !== 'spell_' ? document.getElementById(hintId) : null;
-  if (!val) {
-    el.classList.remove('spell-err');
-    if (hintEl) hintEl.textContent = '';
-    return;
-  }
-  const tokens = val.split(/[^A-Za-zÀ-ÿ0-9]+/).filter(Boolean);
-  const suspeitos = tokens.filter(tok => {
-    if (/^\d+$/.test(tok) || tok.length <= 2) return false;
+  const hintId = 'spell_' + el.id;
+  let hint = document.getElementById(hintId);
+  const suspeitos = String(el.value || '').split(/[^A-Za-zÀ-ÿ0-9]+/).filter(tok => {
+    if (tok.length <= 2 || /\d/.test(tok)) return false; // medidas e códigos: 14kg, 200g, 500ml
     const low = semAcento(tok);
-    if (/(.)\1\1/.test(low)) return true;
-    const temVogal = /[aeiou]/.test(low);
-    const consoantesSeguidas = (low.match(/[bcdfghjklmnpqrstvwxyz]{4,}/g) || []).length;
-    return (!temVogal && low.length >= 3) || consoantesSeguidas > 0;
+    if (SIGLAS_VALIDAS.has(low)) return false;
+    return /([a-z])\1\1/.test(low) || !/[aeiouy]/.test(low) || /[bcdfghjkmnpqstvxz]{4,}/.test(low);
   });
-  if (suspeitos.length) {
-    el.classList.add('spell-err');
-    if (!hintEl && el.parentElement) {
-      hintEl = document.createElement('div');
-      hintEl.id = hintId;
-      hintEl.className = 'spell-hint';
-      el.insertAdjacentElement('afterend', hintEl);
-    }
-    if (hintEl) hintEl.textContent = '⚠️ Revise a escrita: ' + suspeitos.join(', ');
-  } else {
-    el.classList.remove('spell-err');
-    if (hintEl) hintEl.textContent = '';
+  el.classList.toggle('spell-err', suspeitos.length > 0);
+  if (!suspeitos.length) { if (hint) hint.remove(); return; }
+  if (!hint) {
+    hint = document.createElement('div');
+    hint.id = hintId;
+    hint.className = 'spell-hint';
+    (el.closest('.campo-linha') || el).insertAdjacentElement('afterend', hint);
   }
+  hint.textContent = '⚠️ Revise a escrita: ' + suspeitos.join(', ');
 }
 
 document.addEventListener('input', e => {
@@ -3548,14 +3416,6 @@ document.addEventListener('input', e => {
   }
 });
 
-function chaveIdentidadeProduto(nomeProd, apresentacao, idProd) {
-  const n = semAcento(nomeProd);
-  const a = semAcento(apresentacao || '');
-  if (idProd !== undefined && idProd !== null && String(idProd) !== '') {
-    return `${lojaAtual || LOJA_PADRAO}|id:${String(idProd)}|${n}|${a}`;
-  }
-  return chaveEstLoja(nomeProd) + (a ? '|' + a : '');
-}
 
 function detectarApresentacaoDuplicada(prodObj) {
   if (!prodObj || !prodObj.apresentacao) return false;
@@ -3581,127 +3441,94 @@ let _buscaPedTimer = null;
 async function buscarProdutoPedidoBanco(termo) {
   const box = document.getElementById('addPedResultados');
   const t = String(termo || '').trim();
+  clearTimeout(_buscaPedTimer);
   if (!box) return;
   if (!t) { box.innerHTML = ''; return; }
-  const qNorm = semAcento(t);
-
-  // Busca local imediata por prefixo (ex.: P, PE, PER) e contém
-  const locais = (db.produtos || []).filter(p => {
-    const n = semAcento(p.nome || '');
-    const c = semAcento(p.codigo || '');
-    return n.startsWith(qNorm) || n.includes(qNorm) || (c && c.includes(qNorm));
-  });
-  locais.sort((a, b) => {
-    const aPre = semAcento(a.nome).startsWith(qNorm) ? 0 : 1;
-    const bPre = semAcento(b.nome).startsWith(qNorm) ? 0 : 1;
-    return aPre - bPre || String(a.nome).localeCompare(String(b.nome));
-  });
-
-  function renderLista(lista) {
-    if (!lista.length) {
-      box.innerHTML = `<div class="busca-dropdown"><div style="padding:10px 12px;font-size:13px;color:#c62828"><b>Não encontrado no banco:</b> "${esc(t)}". Você ainda pode adicionar na lista ou cadastrar em Produtos.</div></div>`;
-      return;
-    }
-    box.innerHTML = `<div class="busca-dropdown">${lista.slice(0, 15).map(p => {
-      const nomeEsc = String(p.nome || '').replace(/'/g, '');
-      const apresTxt = String(p.apresentacao || '').trim();
-      const idTxt = (p.id !== undefined && p.id !== null) ? `ID ${p.id}` : '';
-      const dup = detectarApresentacaoDuplicada(p);
-      return `<button type=button onclick="selecionarProdutoPedidoBanco('${nomeEsc}', ${Number(p.estoqueBanco ?? getEstoqueAtual(p.nome) ?? 0)}, '${String(apresTxt).replace(/'/g, '')}', '${String(p.id ?? '')}')"><b>${esc(p.nome)}</b>${badgeApresentacaoHtml(p)}${p.codigo ? ' <small style="color:#666">(' + esc(p.codigo) + ')</small>' : ''} <small class="ok">• Estoque: ${p.estoqueBanco ?? getEstoqueAtual(p.nome)}</small>${dup ? ' <span class="bad">CONFLITO</span>' : ''}</button>`;
-    }).join('')}</div>`;
+  const q = semAcento(t);
+  const ordenar = lista => lista.sort((a, b) => (semAcento(a.nome).startsWith(q) ? 0 : 1) - (semAcento(b.nome).startsWith(q) ? 0 : 1) || nomeCompleto(a).localeCompare(nomeCompleto(b)));
+  const locais = ordenar((db.produtos || []).filter(p => semAcento(`${nomeCompleto(p)} ${p.codigo || ''}`).includes(q)));
+  function mostrar(lista) {
+    box.innerHTML = `<div class="busca-dropdown">${lista.length ? lista.slice(0, 15).map(p => {
+      const est = p.estoqueBanco ?? getEstoqueAtual(refDe(p));
+      return `<button type=button onclick="selecionarProdutoPedidoBanco(${jsArg(refDe(p))})"><b>${esc(p.nome)}</b>${badgeApresentacaoHtml(p)}<br><small style="color:#666">${p.codigo ? esc(p.codigo) + ' • ' : ''}estoque ${esc(est)}</small></button>`;
+    }).join('') : `<div style="padding:10px 12px;font-size:13px;color:#c62828"><b>Não encontrado no banco:</b> "${esc(t)}". Você ainda pode adicionar como item local.</div>`}</div>`;
   }
-
-  renderLista(locais);
-
-  // Busca direta no Supabase com debounce para pegar itens que não estão no cache local
-  clearTimeout(_buscaPedTimer);
-  if (sessaoCaixa && sessaoCaixa.access_token && navigator.onLine) {
-    _buscaPedTimer = setTimeout(async () => {
-      try {
-        const filtro = /^\d{8,}$/.test(t)
-          ? 'codigo_barras=eq.' + encodeURIComponent(t)
-          : 'nome=ilike.' + encodeURIComponent(t + '%');
-        let r = await supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque,apresentacao&limit=20&' + filtro, { method: 'GET' });
-        let rem = r.ok ? await r.json() : [];
-        if ((!Array.isArray(rem) || !rem.length) && !/^\d{8,}$/.test(t)) {
-          r = await supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque&limit=20&nome=ilike.*' + encodeURIComponent(t) + '*', { method: 'GET' });
-          rem = r.ok ? await r.json() : [];
-        }
-        if (Array.isArray(rem) && rem.length) {
-          const mesclados = new Map();
-          locais.forEach(p => mesclados.set(semAcento(p.nome), p));
-          rem.forEach(p => {
-            const k = semAcento(p.nome);
-            if (!mesclados.has(k)) {
-              mesclados.set(k, { id: p.id, nome: p.nome, codigo: p.codigo_barras || '', preco: +p.preco_venda || 0, estoqueBanco: p.estoque });
-            }
-          });
-          renderLista(Array.from(mesclados.values()));
-        }
-      } catch (_e) {}
-    }, 180);
-  }
+  mostrar(locais);
+  if (!estaOnlineELogado()) return;
+  _buscaPedTimer = setTimeout(async () => {
+    try {
+      const filtro = /^\d{8,}$/.test(t) ? 'codigo_barras=eq.' + encodeURIComponent(t) : 'nome=ilike.' + encodeURIComponent('*' + t + '*');
+      const r = await supaFetch('/rest/v1/produtos?select=*&limit=20&order=nome.asc&' + filtro, { method: 'GET' });
+      const rem = r.ok ? await r.json() : [];
+      const inp = document.getElementById('addPedNome');
+      if (!Array.isArray(rem) || !rem.length || !inp || inp.value.trim() !== t || !box.innerHTML) return;
+      let novos = 0;
+      rem.forEach(x => {
+        if (db.produtos.some(p => String(p.id) === String(x.id))) return;
+        db.produtos.push(produtoDeLinha(x));
+        novos++;
+      });
+      if (novos) { save(); mostrar(ordenar((db.produtos || []).filter(p => semAcento(`${nomeCompleto(p)} ${p.codigo || ''}`).includes(q)))); }
+    } catch (_e) {}
+  }, 180);
 }
 
-function selecionarProdutoPedidoBanco(nome, estBanco, apres, idProd) {
-  const inp = document.getElementById('addPedNome');
-  const estInp = document.getElementById('addPedEst');
-  const apresInp = document.getElementById('addPedApres');
-  const idInp = document.getElementById('addPedId');
-  const box = document.getElementById('addPedResultados');
-  if (inp) {
-    inp.value = nome;
-    checarOrtografiaCampo(inp);
-  }
-  if (apresInp) {
-    apresInp.value = apres || '';
-    apresInp.readOnly = false;
-    apresInp.style.background = '#fff';
-    checarOrtografiaCampo(apresInp);
-  }
-  if (idInp) idInp.value = idProd || '';
-  if (estInp && (estBanco !== undefined && estBanco !== null)) {
-    estInp.value = Math.max(0, Number(estBanco) || 0);
-  }
-  if (box) box.innerHTML = '';
+function selecionarProdutoPedidoBanco(ref) {
+  const p = resolverProduto(ref).prod;
+  if (!p) return;
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; return e; };
+  const k = refDe(p);
+  checarOrtografiaCampo(set('addPedNome', p.nome));
+  set('addPedApres', p.apresentacao || '');
+  set('addPedId', temId(p) ? p.id : '');
+  set('addPedEst', getEstoqueAtual(k));
+  set('addPedMeta', getMetaEstoque(k)); // evita zerar a meta sem querer
+  set('addPedForn', detectarFornecedor(k));
+  document.getElementById('addPedResultados').innerHTML = '';
 }
 
 async function salvarApresentacaoBanco() {
   if (!ehAdmin()) return;
-  const idInp = document.getElementById('addPedId');
-  const nomeInp = document.getElementById('addPedNome');
-  const apresInp = document.getElementById('addPedApres');
-  const msg = document.getElementById('msgAddPed');
-  const idProd = idInp ? String(idInp.value || '').trim() : '';
-  const nome = nomeInp ? String(nomeInp.value || '').trim() : '';
-  const apres = apresInp ? String(apresInp.value || '').trim() : '';
-
-  if (!apres) {
-    if (msg) { msg.textContent = 'Informe a apresentação (ex.: 14 kg, 23 kg ou Granel).'; msg.style.color = '#d61f1f'; }
-    return;
-  }
-
-  // Atualiza cache local imediatamente
-  const alvo = (db.produtos || []).find(p => (idProd && String(p.id) === idProd) || semAcento(p.nome) === semAcento(nome));
+  const val = id => ((document.getElementById(id) || {}).value || '').trim();
+  const dizer = (t, c) => { const m = document.getElementById('msgAddPed'); if (m) { m.textContent = t; m.style.color = c; } };
+  const idProd = val('addPedId');
+  const apres = val('addPedApres');
+  if (!apres) return dizer('Informe a apresentação (ex.: 14 kg, 23 kg ou Granel).', '#d61f1f');
+  if (!idProd) return dizer('Selecione um item do banco na lista antes de salvar a apresentação.', '#d61f1f');
+  if (!exigirOnlineLogado('msgAddPed')) return;
+  dizer('Salvando apresentação no banco...', '#1565c0');
+  const res = await atualizarProdutoSupa(idProd, { apresentacao: apres });
+  if (!res.ok) return dizer('🔴 Não salvou no banco: ' + res.msg, '#d61f1f');
+  const alvo = db.produtos.find(p => String(p.id) === idProd);
   if (alvo) alvo.apresentacao = apres;
   save();
-
-  if (!idProd) {
-    if (msg) { msg.textContent = '✓ Apresentação salva localmente (selecione um item do banco para gravar no Supabase).'; msg.style.color = '#ef6c00'; }
-    return;
-  }
-
-  if (!exigirOnlineLogado('msgAddPed')) return;
-  if (msg) { msg.textContent = 'Salvando apresentação no banco...'; msg.style.color = '#1565c0'; }
-  const res = await atualizarProdutoSupa(idProd, { apresentacao: apres });
-  if (res.ok) {
-    if (msg) { msg.textContent = `✓ Apresentação "${apres}" salva no banco (ID ${idProd}).`; msg.style.color = '#0a8a3a'; }
-    sincronizarSupa(true);
-  } else if (msg) {
-    msg.textContent = '🔴 Erro ao salvar apresentação no banco: ' + res.msg;
-    msg.style.color = '#d61f1f';
-  }
+  dizer(`✓ Apresentação "${apres}" salva no banco (ID ${idProd}).`, '#0a8a3a');
 }
+
+function fecharBuscas(alvo) {
+  [['addPedResultados', 'addPedNome'], ['resultadosProduto', 'prod'], ['granelResultados', 'granelBusca']].forEach(([box, inp]) => {
+    const b = document.getElementById(box);
+    if (b && !b.contains(alvo) && alvo !== document.getElementById(inp)) b.innerHTML = '';
+  });
+}
+document.addEventListener('click', e => { if (e.target.isConnected) fecharBuscas(e.target); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  fecharBuscas(null);
+  fecharModalRetificar(); fecharModalProduto(); fecharModalLojas(); fecharModalExcluirLoja();
+});
+
+function virarODia() {
+  const hoje = hojeLocal();
+  if (hoje === diaReferencia || usuarioDigitando()) return;
+  if (data === diaReferencia) data = hoje;
+  if (mesRank === diaReferencia.slice(0, 7)) mesRank = hoje.slice(0, 7);
+  diaReferencia = hoje;
+  render();
+}
+setInterval(virarODia, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') virarODia(); });
+window.addEventListener('load', () => { if (sessaoCaixa && !supaRtChannel) iniciarRealtime(); });
 
 new MutationObserver(() => colorirDinheiro()).observe(document.body, { childList: true, subtree: true });
 
