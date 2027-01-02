@@ -221,7 +221,7 @@ const notas = [
 ];
 
 const tabs = [
-  ['painel', 'Painel'], ['venda', 'Vender'], ['gastos', 'Gastos'], ['sangrias', 'Sangrias'],
+  ['painel', 'Painel'], ['venda', 'Vender'], ['granel', 'Ração Granel'], ['gastos', 'Gastos'], ['sangrias', 'Sangrias'],
   ['resumo', 'Resumo'], ['relatorio', 'Relatório (Joel)'], ['produtos', 'Produtos'],
   ['manual', 'Manual'], ['conta', 'Conta']
 ];
@@ -232,6 +232,34 @@ function sum(arr, f) { return arr.filter(f).reduce((a, x) => a + (+x.valor || 0)
 
 function ehAdmin() {
   return meuPapel !== 'colaborador';
+}
+
+function ehRacaoGranelCodigo(cod) {
+  const s = String(cod || '').trim();
+  if (!/^20000000\d{2}$/.test(s)) return false;
+  const n = parseInt(s.slice(-2), 10);
+  return n >= 1 && n <= 50;
+}
+
+function normalizarCodigoGranel(termo) {
+  const s = String(termo || '').trim();
+  if (/^\d{1,2}$/.test(s)) {
+    const n = parseInt(s, 10);
+    if (n >= 1 && n <= 50) return '20000000' + String(n).padStart(2, '0');
+  }
+  if (ehRacaoGranelCodigo(s)) return s;
+  return null;
+}
+
+function numeroCurtoGranel(cod) {
+  if (!ehRacaoGranelCodigo(cod)) return '';
+  return String(cod).slice(-2);
+}
+
+function listarRacoesGranel() {
+  return (db.produtos || [])
+    .filter(p => ehRacaoGranelCodigo(p.codigo))
+    .sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
 }
 
 function saudacaoPorHora() {
@@ -1210,7 +1238,7 @@ function salvarAberturaManual(el) {
 }
 
 function nav() {
-  const vis = meuPapel === 'colaborador' ? tabs.filter(t => ['venda', 'gastos', 'manual', 'conta'].includes(t[0])) : tabs;
+  const vis = meuPapel === 'colaborador' ? tabs.filter(t => ['venda', 'granel', 'gastos', 'manual', 'conta'].includes(t[0])) : tabs;
   document.getElementById('nav').innerHTML = vis.map(t => `<button class="${tab === t[0] ? 'on' : ''}" onclick="tab='${t[0]}';render();if(sessaoCaixa)sincronizarSupa(true)">${t[1]}</button>`).join('');
 }
 
@@ -1272,6 +1300,33 @@ function render() {
     <h3>Pagamento dividido (opcional)</h3><p>Se pagou em duas formas, digite quanto foi em cada uma. Se foi uma forma só, deixe em branco e escolha acima.</p>
     <label>Quanto no Pix</label><input id=partePix type=number step=.01 oninput="calcTroco()"><label>Quanto no cartão</label><input id=parteCartao type=number step=.01 oninput="calcTroco()"><label>Quanto em dinheiro</label><input id=parteDinheiro type=number step=.01 oninput="calcTroco()"><p id=msgVenda style="font-weight:900"></p>
     <button class="btn btn-green" onclick="vender()">Fazer a venda</button></div>`;
+  }
+  if (tab === 'granel') {
+    const graneis = listarRacoesGranel();
+    h = `<div class=card>
+      <h2>Ração a Granel (01 a 50)</h2>
+      <p style="font-size:13px;color:#555;margin-top:-6px">Digite o número curto (<b>01</b> até <b>50</b>), o código completo (<b>2000000001</b> até <b>2000000050</b>) ou o nome da ração. O valor total é calculado pelo peso em kg.</p>
+      <label>Código (01–50 ou 2000000001–2000000050) ou Nome</label>
+      <input id=granelBusca type=text autocomplete="off" placeholder="Ex.: 01, 40 ou 2000000040" oninput="buscarGranel(this.value)">
+      <div id=granelResultados></div>
+      <label>Ração selecionada</label>
+      <input id=granelNome type=text readonly placeholder="Selecione acima">
+      <div class=grid>
+        <div><label>Preço por kg (R$)</label><input id=granelPrecoKg type=number step=.01 min=0 autocomplete="off" placeholder="Ex.: 10.00" oninput="calcGranel()"></div>
+        <div><label>Quantidade (kg)</label><input id=granelKg type=number step=.001 min=0 value=1 autocomplete="off" placeholder="Ex.: 2 ou 0.5" oninput="calcGranel()"></div>
+      </div>
+      <p>Total: <b class=big id=granelTotal>R$ 0,00</b></p>
+      <div class=pay id=payGranel>${['pix', 'cartao', 'dinheiro'].map(p => `<button type=button class="${pay === p ? 'on' : ''}" onclick="pay='${p}';marcarPayGranel()">${p === 'cartao' ? 'Cartão' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}</div><br>
+      <p id=msgGranel style="font-weight:900"></p>
+      <button type=button class="btn btn-green" onclick="venderGranel()">Vender ração a granel</button>
+    </div>
+    <div class=card>
+      <h3>Lista de rações a granel cadastradas (${graneis.length})</h3>
+      ${graneis.length ? graneis.map(p => {
+        const num = numeroCurtoGranel(p.codigo);
+        return `<div class=item-row><span><b>#${num}</b> (${esc(p.codigo)}) — ${esc(p.nome)} — <b>${brl(p.preco)}/kg</b></span><button type=button class="btn-mini btn-edit" onclick="selecionarGranel('${String(p.codigo).replace(/'/g, '')}')">Selecionar</button></div>`;
+      }).join('') : '<p style="color:#666">Nenhuma ração com código entre 2000000001 e 2000000050 cadastrada ainda. Cadastre na aba Produtos usando esses códigos.</p>'}
+    </div>`;
   }
   if (tab === 'gastos') {
     const caixa = saldoCaixa();
@@ -1667,6 +1722,93 @@ function restaurar(inp) {
   });
 }
 
+function buscarGranel(termo) {
+  const resEl = document.getElementById('granelResultados');
+  if (!resEl) return;
+  const t = String(termo || '').trim();
+  if (!t) { resEl.innerHTML = ''; return; }
+  const codNorm = normalizarCodigoGranel(t);
+  const q = t.toLowerCase();
+  const graneis = listarRacoesGranel();
+  let achados = [];
+  if (codNorm) {
+    achados = graneis.filter(p => String(p.codigo).trim() === codNorm);
+  }
+  if (!achados.length) {
+    achados = graneis.filter(p =>
+      (p.nome || '').toLowerCase().includes(q) ||
+      String(p.codigo || '').includes(t) ||
+      numeroCurtoGranel(p.codigo) === t.padStart(2, '0')
+    );
+  }
+  if (achados.length === 1 && codNorm && String(achados[0].codigo).trim() === codNorm) {
+    selecionarGranel(achados[0].codigo);
+    resEl.innerHTML = '';
+    return;
+  }
+  resEl.innerHTML = achados.length
+    ? achados.slice(0, 10).map(p => `<button type=button style="display:block;width:100%;text-align:left;margin:4px 0;padding:10px;border-radius:10px" onclick="selecionarGranel('${String(p.codigo).replace(/'/g, '')}')"><b>#${numeroCurtoGranel(p.codigo)}</b> ${esc(p.nome)} (${esc(p.codigo)}) — <b>${brl(p.preco)}/kg</b></button>`).join('')
+    : '<p class=bad>Ração a granel não encontrada (use 01–50, 2000000001–2000000050 ou nome).</p>';
+}
+
+function selecionarGranel(codigo) {
+  const p = listarRacoesGranel().find(x => String(x.codigo).trim() === String(codigo).trim());
+  if (!p) return;
+  const nEl = document.getElementById('granelNome');
+  const pEl = document.getElementById('granelPrecoKg');
+  const bEl = document.getElementById('granelBusca');
+  const rEl = document.getElementById('granelResultados');
+  const num = numeroCurtoGranel(p.codigo);
+  if (nEl) nEl.value = `#${num} ${p.nome} (${p.codigo})`;
+  if (pEl) pEl.value = Number(p.preco || 0).toFixed(2);
+  if (bEl) bEl.value = num;
+  if (rEl) rEl.innerHTML = '';
+  calcGranel();
+}
+
+function calcGranel() {
+  const p = +(document.getElementById('granelPrecoKg') || {}).value || 0;
+  const kg = +(document.getElementById('granelKg') || {}).value || 0;
+  const tot = Math.max(0, p * kg);
+  const el = document.getElementById('granelTotal');
+  if (el) el.textContent = brl(tot);
+}
+
+function marcarPayGranel() {
+  const bs = document.querySelectorAll('#payGranel button');
+  bs.forEach(b => b.classList.remove('on'));
+  const mapa = { pix: 0, cartao: 1, dinheiro: 2 };
+  if (bs[mapa[pay]]) bs[mapa[pay]].classList.add('on');
+}
+
+function venderGranel() {
+  if (!exigirOnlineLogado('msgGranel')) return;
+  const nome = (document.getElementById('granelNome') || {}).value || '';
+  const precoKg = +(document.getElementById('granelPrecoKg') || {}).value || 0;
+  const kg = +(document.getElementById('granelKg') || {}).value || 0;
+  const msg = document.getElementById('msgGranel');
+  if (!nome || precoKg <= 0 || kg <= 0) {
+    if (msg) {
+      msg.textContent = '🔴 Selecione a ração a granel e informe preço/kg e peso (kg) maiores que zero.';
+      msg.style.color = '#d61f1f';
+    }
+    return;
+  }
+  const total = precoKg * kg;
+  const descVenda = `${nome} — ${kg} kg (${brl(precoKg)}/kg)`;
+  const cid = uid('venda');
+  db.vendas.push({ client_id: cid, data, produto: descVenda, qtd: kg, preco: precoKg, valor: total, pag: pay });
+  gravarLancamentoSupa({ client_id: cid, tipo: 'venda', data, produto: descVenda, quantidade: kg, preco: precoKg, valor: total, pagamento: pay });
+  save();
+  if (msg) {
+    msg.textContent = `✅ Venda a granel registrada: ${kg} kg = ${brl(total)} (${pay}).`;
+    msg.style.color = '#0a8a3a';
+  }
+  const kgEl = document.getElementById('granelKg');
+  if (kgEl) kgEl.value = 1;
+  calcGranel();
+}
+
 async function acharProduto(t) {
   clearTimeout(_buscaTimer);
   if (!t || t.length < 2) return;
@@ -1674,7 +1816,8 @@ async function acharProduto(t) {
 }
 
 async function acharProdutoAgora(t) {
-  let rs = await buscarProdutoSupa(t);
+  const codGranel = normalizarCodigoGranel(t);
+  let rs = await buscarProdutoSupa(codGranel || t);
   if (!rs.length) {
     const q = t.trim().toLowerCase();
     rs = db.produtos.filter(p => p.nome.toLowerCase().includes(q) || (p.codigo && String(p.codigo) === t.trim())).map(p => ({
