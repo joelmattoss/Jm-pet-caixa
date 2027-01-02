@@ -43,6 +43,25 @@ button,input{touch-action:manipulation}
 .aud-item:last-child{border-bottom:0}
 .saudacao-bar{margin-top:6px;font-size:13px;font-weight:800;color:#ffe0b2;display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}
 .saudacao-chip{background:#262626;border:1px solid #ff7a00;color:#fff;padding:3px 10px;border-radius:999px}
+.subtab-bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+.subtab-bar button{border:1px solid #ddd;border-radius:999px;padding:7px 14px;background:#fff;font-weight:800;font-size:13px;cursor:pointer}
+.subtab-bar button.on{background:#1565c0;color:#fff;border-color:#1565c0}
+.venda-card{border:1px solid #eee;border-left:4px solid #ff7a00;border-radius:12px;padding:10px 12px;margin:8px 0;background:#fffdf9}
+.venda-subitem{font-size:13px;color:#444;padding:2px 0 2px 10px;border-left:2px solid #ffe0b2;margin:2px 0}
+.aud-day{border:1px solid #e0e0e0;border-radius:12px;padding:10px 12px;margin:8px 0;background:#fafafa}
+.aud-day-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:800;font-size:14px;cursor:pointer;flex-wrap:wrap}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:#eee;color:#333;margin-right:4px}
+.badge-red{background:#ffe3e3;color:#c62828}
+.badge-blue{background:#e3f2fd;color:#1565c0}
+.badge-green{background:#e8f5e9;color:#2e7d32}
+.badge-amber{background:#fff3e0;color:#ef6c00}
+.chart-box{background:#fff;border:1px solid #eee;border-radius:14px;padding:12px;margin:10px 0;overflow-x:auto}
+.forn-card{border:1px solid #ddd;border-left:5px solid #0a8a3a;border-radius:12px;padding:12px;margin:10px 0;background:#fff}
+.forn-msg{width:100%;min-height:95px;font-family:monospace;font-size:13px;padding:10px;border:1px solid #ccc;border-radius:10px;background:#f9f9f9}
+.rank-row{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #f0f0f0;font-size:14px}
+.rank-row:last-child{border-bottom:0}
+.input-sm{padding:7px 9px!important;margin:0!important;font-size:14px!important;min-height:36px!important;width:90px!important}
+.sel-sm{padding:7px 9px!important;margin:0!important;font-size:13px!important;min-height:36px!important;width:auto!important;max-width:160px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 </head>
@@ -160,7 +179,16 @@ const DEFAULT_DB = {
   vendas: [], gastos: [], sangrias: [], produtos: [],
   aberturas: {}, contagens: {}, conferencias: {}, memoria: {}, suprimentos: [],
   filaEnvio: [], historicoUndo: [], auditoria: [],
-  lojas: [{ nome: LOJA_PADRAO, endereco: 'Loja 1 — Remanso, BA', ativa: true }]
+  lojas: [{ nome: LOJA_PADRAO, endereco: 'Loja 1 — Remanso, BA', ativa: true }],
+  sacosAbertos: [],
+  estoqueLoja: {},
+  metasLoja: {},
+  prodFornecedor: {},
+  fornecedores: [
+    { nome: 'Adimax', palavras: 'formula natural, origens, magnus, capitao dog' },
+    { nome: 'Ceda', palavras: 'ofensias, mister dogs, fome zero, pedigree' },
+    { nome: 'Golden', palavras: 'golden, vita' }
+  ]
 };
 let db;
 try {
@@ -182,6 +210,11 @@ db.conferencias = db.conferencias || {};
 db.memoria = db.memoria || {};
 db.auditoria = Array.isArray(db.auditoria) ? db.auditoria : [];
 db.lojas = (Array.isArray(db.lojas) && db.lojas.length) ? db.lojas : [{ nome: LOJA_PADRAO, endereco: 'Loja 1 — Remanso, BA', ativa: true }];
+db.sacosAbertos = Array.isArray(db.sacosAbertos) ? db.sacosAbertos : [];
+db.estoqueLoja = db.estoqueLoja || {};
+db.metasLoja = db.metasLoja || {};
+db.prodFornecedor = db.prodFornecedor || {};
+db.fornecedores = (Array.isArray(db.fornecedores) && db.fornecedores.length) ? db.fornecedores : structuredCloneSafe(DEFAULT_DB.fornecedores);
 
 let tab = 'painel';
 let pay = 'pix';
@@ -212,6 +245,10 @@ let fechamentoBloqueadoPendente = null;
 let lojaParaExcluir = null;
 let usuarioEmail = localStorage.getItem('caixa-usuario-email') || '';
 let usuarioNome = localStorage.getItem('caixa-usuario-nome') || '';
+let visaoVendasDia = 'vendas';
+let ocultarAudAbertura = true;
+let mesRank = hojeLocal().slice(0, 7);
+let metricGrafico = 'qtd';
 const SENHA_EXCLUIR_LOJA = 'cardeal';
 
 const notas = [
@@ -222,7 +259,7 @@ const notas = [
 
 const tabs = [
   ['painel', 'Painel'], ['venda', 'Vender'], ['gastos', 'Gastos'], ['sangrias', 'Sangrias'],
-  ['resumo', 'Resumo'], ['relatorio', 'Relatório (Joel)'], ['produtos', 'Produtos'],
+  ['resumo', 'Resumo'], ['pedidos', 'Rank & Pedidos'], ['relatorio', 'Relatório (Joel)'], ['produtos', 'Produtos'],
   ['manual', 'Manual'], ['conta', 'Conta']
 ];
 
@@ -232,6 +269,420 @@ function sum(arr, f) { return arr.filter(f).reduce((a, x) => a + (+x.valor || 0)
 
 function ehAdmin() {
   return meuPapel !== 'colaborador';
+}
+
+function semAcento(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function chaveEstLoja(nomeProd) {
+  return (lojaAtual || LOJA_PADRAO) + '|' + semAcento(nomeProd);
+}
+
+function getEstoqueAtual(nomeProd) {
+  const k = chaveEstLoja(nomeProd);
+  const v = db.estoqueLoja && db.estoqueLoja[k];
+  return (v !== undefined && v !== null && v !== '') ? Number(v) : 0;
+}
+
+function setEstoqueAtual(nomeProd, val) {
+  db.estoqueLoja = db.estoqueLoja || {};
+  db.estoqueLoja[chaveEstLoja(nomeProd)] = Math.max(0, Number(val) || 0);
+  save();
+}
+
+function getMetaEstoque(nomeProd) {
+  const k = chaveEstLoja(nomeProd);
+  const v = db.metasLoja && db.metasLoja[k];
+  return (v !== undefined && v !== null && v !== '') ? Number(v) : 0;
+}
+
+function setMetaEstoque(nomeProd, val) {
+  db.metasLoja = db.metasLoja || {};
+  db.metasLoja[chaveEstLoja(nomeProd)] = Math.max(0, Number(val) || 0);
+  save();
+}
+
+function detectarFornecedor(nomeProd) {
+  const k = semAcento(nomeProd);
+  if (db.prodFornecedor && db.prodFornecedor[k]) return db.prodFornecedor[k];
+  const lista = Array.isArray(db.fornecedores) ? db.fornecedores : [];
+  for (let i = 0; i < lista.length; i++) {
+    const f = lista[i];
+    const palavras = String(f.palavras || '').split(',').map(p => semAcento(p)).filter(Boolean);
+    if (palavras.some(pw => k.includes(pw))) return f.nome;
+  }
+  return 'Sem fornecedor';
+}
+
+function definirFornecedorProduto(nomeProd, forn) {
+  db.prodFornecedor = db.prodFornecedor || {};
+  const k = semAcento(nomeProd);
+  if (!forn || forn === 'Sem fornecedor') delete db.prodFornecedor[k];
+  else db.prodFornecedor[k] = forn;
+  save();
+  render();
+}
+
+function adicionarFornecedor() {
+  if (!ehAdmin()) return;
+  const nome = (document.getElementById('novoFornNome') || {}).value || '';
+  const palavras = (document.getElementById('novoFornPalavras') || {}).value || '';
+  const msg = document.getElementById('msgForn');
+  const n = nome.trim();
+  if (!n) {
+    if (msg) { msg.textContent = 'Digite o nome do fornecedor.'; msg.style.color = '#d61f1f'; }
+    return;
+  }
+  if (db.fornecedores.some(f => semAcento(f.nome) === semAcento(n))) {
+    if (msg) { msg.textContent = 'Já existe um fornecedor com esse nome.'; msg.style.color = '#d61f1f'; }
+    return;
+  }
+  db.fornecedores.push({ nome: n, palavras: palavras.trim() });
+  save();
+  render();
+  const m = document.getElementById('msgForn');
+  if (m) { m.textContent = '✓ Fornecedor "' + n + '" adicionado!'; m.style.color = '#0a8a3a'; }
+}
+
+function salvarFornecedorEditado(idx) {
+  if (!ehAdmin() || !db.fornecedores[idx]) return;
+  const nomeEl = document.getElementById('fornNome_' + idx);
+  const palEl = document.getElementById('fornPal_' + idx);
+  const novoNome = (nomeEl ? nomeEl.value : '').trim();
+  const novasPal = (palEl ? palEl.value : '').trim();
+  if (!novoNome) return;
+  const nomeAntigo = db.fornecedores[idx].nome;
+  db.fornecedores[idx] = { nome: novoNome, palavras: novasPal };
+  if (nomeAntigo !== novoNome && db.prodFornecedor) {
+    Object.keys(db.prodFornecedor).forEach(k => {
+      if (db.prodFornecedor[k] === nomeAntigo) db.prodFornecedor[k] = novoNome;
+    });
+  }
+  save();
+  render();
+  const m = document.getElementById('msgForn');
+  if (m) { m.textContent = '✓ Fornecedor "' + novoNome + '" atualizado!'; m.style.color = '#0a8a3a'; }
+}
+
+function excluirFornecedor(idx) {
+  if (!ehAdmin() || !db.fornecedores[idx]) return;
+  const alvo = db.fornecedores[idx].nome;
+  if (!confirm('Remover o fornecedor "' + alvo + '"?')) return;
+  db.fornecedores.splice(idx, 1);
+  if (db.prodFornecedor) {
+    Object.keys(db.prodFornecedor).forEach(k => {
+      if (db.prodFornecedor[k] === alvo) delete db.prodFornecedor[k];
+    });
+  }
+  save();
+  render();
+}
+
+function quebrarItensVenda(vendaObj) {
+  const texto = String(vendaObj.produto || 'Venda').trim();
+  const partes = texto.split(/\s+\+\s+/).map(s => s.trim()).filter(Boolean);
+  if (!partes.length) return [{ nome: texto, qtd: +vendaObj.qtd || 1, valor: +vendaObj.valor || 0, ehGranel: false }];
+  const itens = partes.map(raw => {
+    const ehGranel = /^#\d{2}\s+/.test(raw) || /\bkg\b/i.test(raw);
+    let qtd = 1;
+    let precoUnit = 0;
+    const mKg = raw.match(/\(([0-9.,]+)\s*kg\s*@\s*R\$\s*([0-9.,]+)\/kg\)/i);
+    if (mKg) {
+      qtd = parseValorBR(mKg[1]);
+      precoUnit = parseValorBR(mKg[2]);
+    } else {
+      const mQ = raw.match(/\(([0-9.,]+)x\)\s*$/i);
+      if (mQ) qtd = parseValorBR(mQ[1]) || 1;
+    }
+    const nomeLimpo = raw
+      .replace(/\s*\([0-9.,]+\s*kg\s*@\s*R\$\s*[0-9.,]+\/kg\)/gi, '')
+      .replace(/\s*\([0-9.,]+x\)\s*$/gi, '')
+      .trim();
+    const estValor = (mKg && precoUnit > 0) ? +(qtd * precoUnit).toFixed(2) : 0;
+    return { raw, nome: nomeLimpo || raw, qtd, ehGranel, estValor };
+  });
+  if (itens.length === 1) {
+    itens[0].estValor = +vendaObj.valor || 0;
+  } else {
+    const somaEst = itens.reduce((a, x) => a + x.estValor, 0);
+    if (somaEst <= 0) {
+      const parteIgual = (+vendaObj.valor || 0) / itens.length;
+      itens.forEach(x => { x.estValor = parteIgual; });
+    }
+  }
+  return itens;
+}
+
+function abrirSacoParaGranel() {
+  if (!exigirOnlineLogado('msgVenda')) return;
+  let nome = '';
+  if (tipoDesc === 'granel') {
+    if (_granelItemAtual) nome = _granelItemAtual.nome;
+    else nome = ((document.getElementById('granelNome') || {}).value || '').replace(/^#\d{2}\s+/, '').replace(/\s*\(20000000\d{2}\)\s*$/, '').trim();
+  } else {
+    nome = ((document.getElementById('prod') || {}).value || '').trim();
+  }
+  const m = document.getElementById('msgVenda');
+  if (!nome) {
+    if (m) {
+      m.textContent = '🔴 Digite ou selecione a ração/produto antes de clicar em "Abrir saco p/ granel".';
+      m.style.color = '#d61f1f';
+    }
+    return;
+  }
+  const estAntes = getEstoqueAtual(nome);
+  const estDepois = Math.max(0, estAntes - 1);
+  if (!confirm(`Abrir 1 saco de "${nome}" para venda a granel?\nEstoque na prateleira: ${estAntes} → ${estDepois}\n(Não movimenta dinheiro no caixa; entra na saída/reposição do mês.)`)) return;
+  setEstoqueAtual(nome, estDepois);
+  db.sacosAbertos = Array.isArray(db.sacosAbertos) ? db.sacosAbertos : [];
+  db.sacosAbertos.push({
+    id: uid('saco'),
+    data,
+    hora: horaAgora(),
+    loja: lojaAtual,
+    produto: nome,
+    qtd: 1
+  });
+  save();
+  if (m) {
+    m.textContent = `📦 Saco aberto: 1x ${nome} (estoque: ${estAntes} → ${estDepois}). Registrado para reposição sem alterar o caixa.`;
+    m.style.color = '#1565c0';
+  }
+  render();
+}
+
+function desfazerSacoAberto(id) {
+  if (!ehAdmin()) return;
+  const idx = (db.sacosAbertos || []).findIndex(s => s.id === id);
+  if (idx < 0) return;
+  const s = db.sacosAbertos[idx];
+  if (!confirm(`Desfazer abertura de 1 saco de "${s.produto}" (${s.data})?`)) return;
+  setEstoqueAtual(s.produto, getEstoqueAtual(s.produto) + (+s.qtd || 1));
+  db.sacosAbertos.splice(idx, 1);
+  save();
+  render();
+}
+
+function calcularRankingsMes(mesRef) {
+  const vendasMes = (db.vendas || []).filter(v => String(v.data || '').slice(0, 7) === mesRef);
+  const sacosMes = (db.sacosAbertos || []).filter(s => String(s.data || '').slice(0, 7) === mesRef && (!s.loja || s.loja === lojaAtual));
+  const mapaProd = {};
+  const mapaRacao = {};
+  const mapaGranel = {};
+  const mapaForn = {};
+
+  function add(mapa, nome, qtd, valor, ehSacoAberto) {
+    const k = semAcento(nome);
+    if (!k) return;
+    if (!mapa[k]) mapa[k] = { nome, qtd: 0, sacosAbertos: 0, valor: 0, fornecedor: detectarFornecedor(nome) };
+    mapa[k].qtd += +qtd || 0;
+    mapa[k].valor += +valor || 0;
+    if (ehSacoAberto) mapa[k].sacosAbertos += +ehSacoAberto || 0;
+  }
+
+  vendasMes.forEach(v => {
+    quebrarItensVenda(v).forEach(it => {
+      const forn = detectarFornecedor(it.nome);
+      mapaForn[forn] = (mapaForn[forn] || 0) + (+it.valor || 0);
+      if (it.ehGranel) {
+        add(mapaGranel, it.nome, it.qtd, it.estValor, 0);
+      } else {
+        add(mapaProd, it.nome, it.qtd, it.estValor, 0);
+        if (/racao|pedigree|origens|magnus|golden|formula|vita|fome zero|mister dog|perros|whiskas|cat|dog|filhote|adulto/i.test(semAcento(it.nome))) {
+          add(mapaRacao, it.nome, it.qtd, it.estValor, 0);
+        }
+      }
+    });
+  });
+
+  sacosMes.forEach(s => {
+    add(mapaRacao, s.produto, s.qtd, 0, s.qtd);
+    add(mapaProd, s.produto, s.qtd, 0, s.qtd);
+  });
+
+  return {
+    topProdutos: Object.values(mapaProd).sort((a, b) => (metricGrafico === 'valor' ? b.valor - a.valor : b.qtd - a.qtd)),
+    racoes: Object.values(mapaRacao).sort((a, b) => b.qtd - a.qtd),
+    graneis: Object.values(mapaGranel).sort((a, b) => b.qtd - a.qtd),
+    porFornecedor: Object.entries(mapaForn).sort((a, b) => b[1] - a[1]),
+    sacosMes
+  };
+}
+
+function svgBarras(itens, titulo, campo, unidade) {
+  const top = itens.slice(0, 8);
+  if (!top.length) return `<div class=chart-box><b>${esc(titulo)}</b><p style="color:#666;margin:6px 0">Sem dados neste mês.</p></div>`;
+  const maxVal = Math.max(1, ...top.map(x => Number(x[campo] || 0)));
+  const cores = ['#ff7a00', '#1565c0', '#0a8a3a', '#ef6c00', '#6a1b9a', '#00838f', '#c62828', '#5d4037'];
+  const barH = 26, gap = 8, leftW = 190, w = 520, h = top.length * (barH + gap) + 18;
+  const rows = top.map((it, i) => {
+    const val = Number(it[campo] || 0);
+    const bw = Math.max(4, Math.round((val / maxVal) * (w - leftW - 90)));
+    const y = i * (barH + gap) + 8;
+    const labelCurto = esc(it.nome.length > 26 ? it.nome.slice(0, 25) + '…' : it.nome);
+    const valTxt = campo === 'valor' ? brl(val) : (Number.isInteger(val) ? val : val.toFixed(2)) + (unidade ? ' ' + unidade : '');
+    return `<text x="2" y="${y + 18}" font-size="12" fill="#333">${labelCurto}</text>
+      <rect x="${leftW}" y="${y + 2}" width="${bw}" height="${barH - 4}" rx="5" fill="${cores[i % cores.length]}"></rect>
+      <text x="${leftW + bw + 6}" y="${y + 18}" font-size="12" font-weight="bold" fill="#111">${valTxt}</text>`;
+  }).join('');
+  return `<div class=chart-box><div style="font-weight:800;margin-bottom:6px">${esc(titulo)}</div><svg viewBox="0 0 ${w} ${h}" style="width:100%;max-width:600px;height:auto">${rows}</svg></div>`;
+}
+
+function svgPizza(pares, titulo) {
+  const validos = pares.filter(x => x[1] > 0).slice(0, 7);
+  if (!validos.length) return `<div class=chart-box><b>${esc(titulo)}</b><p style="color:#666;margin:6px 0">Sem dados neste mês.</p></div>`;
+  const total = validos.reduce((a, x) => a + x[1], 0);
+  const cores = ['#ff7a00', '#1565c0', '#0a8a3a', '#8e24aa', '#c62828', '#00838f', '#6d4c41'];
+  let ang = -Math.PI / 2;
+  const cx = 80, cy = 80, r = 68;
+  const fatias = validos.map(([nome, val], i) => {
+    const frac = val / total;
+    const ang2 = ang + frac * Math.PI * 2;
+    const x1 = cx + r * Math.cos(ang), y1 = cy + r * Math.sin(ang);
+    const x2 = cx + r * Math.cos(ang2), y2 = cy + r * Math.sin(ang2);
+    const large = frac > 0.5 ? 1 : 0;
+    const path = validos.length === 1
+      ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${cores[0]}"></circle>`
+      : `<path d="M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z" fill="${cores[i % cores.length]}"></path>`;
+    ang = ang2;
+    return path;
+  }).join('');
+  const legenda = validos.map(([nome, val], i) => {
+    const pct = ((val / total) * 100).toFixed(1);
+    return `<div style="font-size:13px;display:flex;align-items:center;gap:6px;margin:3px 0"><span style="width:12px;height:12px;border-radius:3px;display:inline-block;background:${cores[i % cores.length]}"></span><b>${esc(nome)}</b>: ${brl(val)} (${pct}%)</div>`;
+  }).join('');
+  return `<div class=chart-box><div style="font-weight:800;margin-bottom:6px">${esc(titulo)}</div><div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap"><svg viewBox="0 0 160 160" style="width:150px;height:150px;flex-shrink:0">${fatias}</svg><div>${legenda}</div></div></div>`;
+}
+
+function copiarPedidoTexto(idTextarea) {
+  const el = document.getElementById(idTextarea);
+  if (!el) return;
+  el.select();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(el.value).then(() => alert('Pedido copiado! Só colar no WhatsApp.'));
+  } else {
+    document.execCommand('copy');
+    alert('Pedido copiado!');
+  }
+}
+
+function coletarPedidosPorFornecedor(mesRef) {
+  const rk = calcularRankingsMes(mesRef);
+  const itensPedidoPorForn = {};
+  const universoItens = [...rk.racoes, ...rk.topProdutos.filter(p => !rk.racoes.some(r => semAcento(r.nome) === semAcento(p.nome)))];
+  universoItens.forEach(it => {
+    const est = getEstoqueAtual(it.nome);
+    const meta = getMetaEstoque(it.nome);
+    const pedir = Math.max(0, meta - est);
+    if (pedir > 0) {
+      const f = detectarFornecedor(it.nome);
+      itensPedidoPorForn[f] = itensPedidoPorForn[f] || [];
+      itensPedidoPorForn[f].push({ nome: it.nome, vendido: it.qtd, sacosAbertos: it.sacosAbertos || 0, est, meta, pedir });
+    }
+  });
+  return itensPedidoPorForn;
+}
+
+function abrirJanelaPdfPedidos(blocosFornecedores, tituloDoc) {
+  const dataGer = new Date().toLocaleString('pt-BR');
+  const secHtml = blocosFornecedores.map(([forn, arr]) => {
+    const totPedir = arr.reduce((a, x) => a + (+x.pedir || 0), 0);
+    const linhas = arr.map((x, i) => `<tr>
+      <td style="text-align:center">${i + 1}</td>
+      <td><b>${esc(x.nome)}</b></td>
+      <td style="text-align:center">${x.vendido}${x.sacosAbertos ? ' (' + x.sacosAbertos + ' ab.)' : ''}</td>
+      <td style="text-align:center">${x.est}</td>
+      <td style="text-align:center">${x.meta}</td>
+      <td style="text-align:center;font-weight:900;font-size:15px">${x.pedir} un</td>
+    </tr>`).join('');
+    return `<section class="forn-sec">
+      <div class="sec-head">
+        <div><h2 style="margin:0;color:#111">🚚 Fornecedor: ${esc(forn)}</h2><div style="font-size:13px;color:#555">Loja: <b>${esc(lojaAtual)}</b> • Referência: <b>${esc(mesRank)}</b></div></div>
+        <div class="tot-box">Total a pedir<br><b>${totPedir} un</b></div>
+      </div>
+      <table>
+        <thead>
+          <tr><th style="width:40px">#</th><th>Produto / Ração</th><th style="width:95px">Saída/Mês</th><th style="width:75px">Estoque</th><th style="width:65px">Meta</th><th style="width:90px">Pedir</th></tr>
+        </thead>
+        <tbody>${linhas}</tbody>
+      </table>
+      <div class="assinatura">Conferência / Aprovação: ___________________________ &nbsp;&nbsp; Data: ____/____/______</div>
+    </section>`;
+  }).join('');
+
+  const docHtml = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>${esc(tituloDoc)}</title>
+<style>
+  *{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif}
+  body{margin:20px;color:#111;background:#fff}
+  .top-bar{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #ff7a00;padding-bottom:10px;margin-bottom:18px}
+  .no-print{margin-bottom:14px;display:flex;gap:8px}
+  .no-print button{padding:10px 16px;border:0;border-radius:8px;font-weight:800;cursor:pointer;font-size:14px}
+  .btn-p{background:#0a8a3a;color:#fff}
+  .btn-c{background:#666;color:#fff}
+  .forn-sec{border:1px solid #ccc;border-radius:10px;padding:14px;margin-bottom:18px;page-break-inside:avoid}
+  .sec-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px}
+  .tot-box{background:#fff3e0;border:2px solid #ff7a00;border-radius:8px;padding:6px 12px;text-align:center;font-size:13px}
+  .tot-box b{font-size:18px;color:#c62828}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{border:1px solid #ccc;padding:7px 8px;text-align:left}
+  th{background:#f2f2f2;font-weight:800;text-align:center}
+  .assinatura{margin-top:16px;font-size:12px;color:#444}
+  @media print{
+    body{margin:8mm}
+    .no-print{display:none!important}
+    .forn-sec{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+  <div class="no-print">
+    <button class="btn-p" onclick="window.print()">📄 Imprimir / Salvar como PDF</button>
+    <button class="btn-c" onclick="window.close()">Fechar</button>
+  </div>
+  <div class="top-bar">
+    <div><h1 style="margin:0;font-size:22px">JM Pet — Pedido de Reposição</h1><div style="font-size:13px;color:#555">${esc(lojaAtual)} • Mês: ${esc(mesRank)} • Gerado em ${esc(dataGer)}</div></div>
+  </div>
+  ${secHtml}
+</body>
+</html>`;
+
+  const w = window.open('', '_blank');
+  if (!w) {
+    alert('O navegador bloqueou a janela do PDF. Permita pop-ups para este site e tente novamente.');
+    return;
+  }
+  w.document.open();
+  w.document.write(docHtml);
+  w.document.close();
+  w.focus();
+  setTimeout(() => { try { w.print(); } catch (_e) {} }, 350);
+}
+
+function gerarPdfFornecedor(fornNome) {
+  if (!ehAdmin()) return;
+  const mapa = coletarPedidosPorFornecedor(mesRank);
+  const arr = mapa[fornNome];
+  if (!arr || !arr.length) {
+    alert('Nenhum item com pedido pendente para ' + fornNome + '.');
+    return;
+  }
+  abrirJanelaPdfPedidos([[fornNome, arr]], `Pedido ${fornNome} — ${lojaAtual} (${mesRank})`);
+}
+
+function gerarPdfTodosPedidos() {
+  if (!ehAdmin()) return;
+  const mapa = coletarPedidosPorFornecedor(mesRank);
+  const entries = Object.entries(mapa);
+  if (!entries.length) {
+    alert('Nenhum item com Meta maior que Estoque agora. Preencha as metas na tabela acima.');
+    return;
+  }
+  abrirJanelaPdfPedidos(entries, `Todos os Pedidos — ${lojaAtual} (${mesRank})`);
 }
 
 function ehRacaoGranelCodigo(cod) {
@@ -1256,6 +1707,7 @@ function renderListaProdutos() {
 
 function render() {
   if (tab === 'granel') tab = 'venda';
+  if (!ehAdmin() && ['pedidos', 'relatorio', 'painel', 'resumo', 'sangrias', 'produtos'].includes(tab)) tab = 'venda';
   nav();
   let h = '';
   if (tab === 'painel') {
@@ -1288,7 +1740,40 @@ function render() {
     <h3>Contar o dinheiro</h3><div class=pay style="grid-template-columns:1fr 1fr"><button id=btnAbe onclick="modoContagem='abertura';contagemMexeu=false;montarContagem()">Abertura do caixa</button><button id=btnFec onclick="modoContagem='fechamento';contagemMexeu=false;montarContagem()">Fechamento do caixa</button></div><div id=contagem></div><p>Total contado: <b class=big id=totalContado>R$ 0,00</b></p>
     <button class="btn btn-blue" onclick="conferir()">Conferir caixa</button><p id=conf></p></div>
     <div class=card><h3>Suprimentos / Complementos do dia</h3>${sups.length ? sups.map(x => `<div class=item-row><span>${esc(x.desc || 'Complemento de caixa')} — <b class=ok>+ ${brl(x.valor)}</b></span>${botoesAdmin('suprimentos', db.suprimentos.indexOf(x))}</div>`).join('') : 'Nenhum suprimento lançado neste dia.'}</div>
-    <div class=card><h3>Vendas do dia</h3>${v.length ? v.map(x => `<div class=item-row><span>${esc(x.produto)} — <b>${brl(x.valor)}</b> (${x.pag})</span>${botoesAdmin('vendas', db.vendas.indexOf(x))}</div>`).join('') : 'Nenhuma venda lançada.'}</div>`;
+    <div class=card>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0">Vendas do dia (${v.length})</h3>
+        <div class=subtab-bar style="margin:0">
+          <button type=button class="${visaoVendasDia === 'vendas' ? 'on' : ''}" onclick="visaoVendasDia='vendas';render()">Por venda</button>
+          <button type=button class="${visaoVendasDia === 'lista' ? 'on' : ''}" onclick="visaoVendasDia='lista';render()">Por lista (somado)</button>
+        </div>
+      </div>
+      ${!v.length ? '<p>Nenhuma venda lançada.</p>' : (visaoVendasDia === 'vendas'
+        ? v.map((x, idxV) => {
+            const subItens = quebrarItensVenda(x);
+            return `<div class="venda-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <span><span class="badge badge-blue">Venda #${idxV + 1}</span> <span class="badge badge-green">${esc(x.pag)}</span> <b>${brl(x.valor)}</b></span>
+                ${botoesAdmin('vendas', db.vendas.indexOf(x))}
+              </div>
+              <div style="margin-top:6px">${subItens.map(it => `<div class="venda-subitem">${esc(it.nome)} — <b>${it.ehGranel ? it.qtd + ' kg' : it.qtd + 'x'}</b></div>`).join('')}</div>
+            </div>`;
+          }).join('')
+        : (() => {
+            const cons = {};
+            v.forEach(x => {
+              quebrarItensVenda(x).forEach(it => {
+                const k = semAcento(it.nome);
+                if (!cons[k]) cons[k] = { nome: it.nome, qtd: 0, valor: 0, ehGranel: it.ehGranel };
+                cons[k].qtd += +it.qtd || 0;
+                cons[k].valor += +it.estValor || 0;
+              });
+            });
+            const arr = Object.values(cons).sort((a, b) => b.valor - a.valor);
+            return `<table><tr><th>Item</th><th>Qtd / Peso</th><th>Estimado (R$)</th></tr>${arr.map(c => `<tr><td>${esc(c.nome)}</td><td><b>${c.ehGranel ? c.qtd.toFixed(3) + ' kg' : c.qtd + ' un'}</b></td><td>${brl(c.valor)}</td></tr>`).join('')}</table>`;
+          })()
+      )}
+    </div>`;
   }
   if (tab === 'venda') {
     h = barraUndoHtml() + `<div class=card>
@@ -1339,6 +1824,7 @@ function render() {
         <button type=button class="btn-mini btn-blue" style="height:52px;padding:0 16px;border-radius:14px;font-size:15px" onclick="adicionarItemUnificado()" title="Adicionar e abrir próximo espaço">+</button>
       </div>
 
+      <button type=button class="btn btn-amber" style="margin:6px 0 12px" onclick="abrirSacoParaGranel()">📦 Abrir saco p/ granel (−1 estoque, sem dinheiro no caixa)</button>
       <label>Cliente pagou com (para troco)</label>
       <input id=pagou type=number step=.01 autocomplete="off" oninput="calcTroco()">
       <p id=troco></p>
@@ -1375,6 +1861,117 @@ function render() {
     <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
     <div class=card><h3>Últimos suprimentos (entradas em dinheiro)</h3>${db.suprimentos.slice(-20).reverse().map(x => `<div class=item-row><span>${x.data} — ${esc(x.desc || 'Complemento de caixa')} <b class=ok>+ ${brl(x.valor)}</b></span>${botoesAdmin('suprimentos', db.suprimentos.indexOf(x))}</div>`).join('') || 'Nenhum suprimento lançado.'}</div>
     <div class=card><h3>Últimas sangrias e boletos</h3>${db.sangrias.slice(-20).reverse().map(x => `<div class=item-row><span>${x.data} — ${esc(x.desc)} <b class=bad>− ${brl(x.valor)}</b></span>${botoesAdmin('sangrias', db.sangrias.indexOf(x))}</div>`).join('') || 'Nada lançado.'}</div>`;
+  }
+  if (tab === 'pedidos' && ehAdmin()) {
+    const rk = calcularRankingsMes(mesRank);
+    const todosNomesForn = ['Sem fornecedor', ...db.fornecedores.map(f => f.nome)];
+    const itensPedidoPorForn = {};
+    const universoItens = [...rk.racoes, ...rk.topProdutos.filter(p => !rk.racoes.some(r => semAcento(r.nome) === semAcento(p.nome)))];
+    universoItens.forEach(it => {
+      const est = getEstoqueAtual(it.nome);
+      const meta = getMetaEstoque(it.nome);
+      const pedir = Math.max(0, meta - est);
+      if (pedir > 0) {
+        const f = detectarFornecedor(it.nome);
+        itensPedidoPorForn[f] = itensPedidoPorForn[f] || [];
+        itensPedidoPorForn[f].push({ nome: it.nome, vendido: it.qtd, est, meta, pedir });
+      }
+    });
+
+    h = `<div class=card>
+      <h2>📊 Rankings, Gráficos & Pedidos por Fornecedor</h2>
+      <div class=grid>
+        <div><label>Mês de análise</label><input type=month value="${mesRank}" onchange="mesRank=this.value;render()"></div>
+        <div><label>Métrica do Top 10</label><select onchange="metricGrafico=this.value;render()"><option value="qtd" ${metricGrafico === 'qtd' ? 'selected' : ''}>Por quantidade</option><option value="valor" ${metricGrafico === 'valor' ? 'selected' : ''}>Por valor (R$)</option></select></div>
+      </div>
+      ${svgBarras(rk.topProdutos, 'Top 10 produtos mais vendidos', metricGrafico, metricGrafico === 'qtd' ? 'un' : '')}
+      ${svgBarras(rk.graneis, 'Ranking de rações a granel (kg no mês)', 'qtd', 'kg')}
+      ${svgPizza(rk.porFornecedor, 'Participação no faturamento por fornecedor')}
+    </div>
+
+    <div class=card>
+      <h3>🏆 Top 10 Produtos mais vendidos (${mesRank})</h3>
+      ${rk.topProdutos.slice(0, 10).map((p, i) => `<div class="rank-row"><b>#${i + 1}</b><span>${esc(p.nome)} <small style="color:#666">(${esc(detectarFornecedor(p.nome))})</small></span><b>${p.qtd} un • ${brl(p.valor)}</b></div>`).join('') || '<p>Sem vendas neste mês.</p>'}
+    </div>
+
+    <div class=card>
+      <h3>⚖️ Rações a Granel — kg vendidos no mês (${mesRank})</h3>
+      ${rk.graneis.length ? rk.graneis.map((g, i) => `<div class="rank-row"><b>#${i + 1}</b><span>${esc(g.nome)}</span><b>${g.qtd.toFixed(3)} kg • ${brl(g.valor)}</b></div>`).join('') : '<p>Sem vendas de granel neste mês.</p>'}
+    </div>
+
+    <div class=card>
+      <h3>📦 Sacos abertos para granel neste mês (${rk.sacosMes.length})</h3>
+      ${rk.sacosMes.length ? rk.sacosMes.slice().reverse().map(s => `<div class=item-row><span>📅 ${String(s.data).split('-').reverse().join('/')} ${esc(s.hora || '')} — <b>${esc(s.produto)}</b> (−1 saco do estoque)</span><button type=button class="btn-mini btn-del" onclick="desfazerSacoAberto('${s.id}')">↩ Desfazer</button></div>`).join('') : '<p style="color:#666">Nenhum saco aberto registrado neste mês. Use o botão <b>📦 Abrir saco p/ granel</b> na aba Vender.</p>'}
+    </div>
+
+    <div class=card>
+      <h3>🧮 Estoque, Meta e Classificação de Fornecedor (Reposição)</h3>
+      <p style="font-size:13px;color:#555">Informe o <b>Estoque na prateleira agora</b> e a <b>Meta que quer manter</b> na loja. O pedido sai como <b>Meta − Estoque</b>.</p>
+      <div style="overflow-x:auto">
+      <table>
+        <tr><th>Ração / Produto</th><th>Vendido / Aberto</th><th>Fornecedor</th><th>Estoque agora</th><th>Meta</th><th>Pedir</th></tr>
+        ${universoItens.slice(0, 40).map(it => {
+          const est = getEstoqueAtual(it.nome);
+          const meta = getMetaEstoque(it.nome);
+          const pedir = Math.max(0, meta - est);
+          const fornAtual = detectarFornecedor(it.nome);
+          return `<tr>
+            <td>${esc(it.nome)}</td>
+            <td><b>${it.qtd}</b>${it.sacosAbertos ? ` <small>(${it.sacosAbertos} aberto)</small>` : ''}</td>
+            <td><select class="sel-sm" onchange="definirFornecedorProduto('${String(it.nome).replace(/'/g, '')}', this.value)">${todosNomesForn.map(fn => `<option value="${esc(fn)}" ${fornAtual === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
+            <td><input class="input-sm" type=number min=0 value="${est}" onchange="setEstoqueAtual('${String(it.nome).replace(/'/g, '')}', this.value);render()"></td>
+            <td><input class="input-sm" type=number min=0 value="${meta}" onchange="setMetaEstoque('${String(it.nome).replace(/'/g, '')}', this.value);render()"></td>
+            <td><b class="${pedir > 0 ? 'bad' : 'ok'}">${pedir > 0 ? pedir + ' un' : '✓ OK'}</b></td>
+          </tr>`;
+        }).join('') || '<tr><td colspan="6">Nenhuma movimentação no mês ainda.</td></tr>'}
+      </table>
+      </div>
+    </div>
+
+    <div class=card>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <h3 style="margin:0">🧾 Pedidos Prontos por Fornecedor (WhatsApp / PDF)</h3>
+        ${Object.keys(itensPedidoPorForn).length ? `<button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important;padding:8px 14px;font-size:13px" onclick="gerarPdfTodosPedidos()">📄 Gerar PDF de todos</button>` : ''}
+      </div>
+      ${Object.keys(itensPedidoPorForn).length ? Object.entries(itensPedidoPorForn).map(([forn, arr], idxF) => {
+        const texto = `PEDIDO — ${lojaAtual} (${mesRank})\nFornecedor: ${forn}\n\n` +
+          arr.map(x => `• ${x.nome}: pedir ${x.pedir} un (estoque: ${x.est}, meta: ${x.meta})`).join('\n');
+        const idTxt = 'pedidoTxt_' + idxF;
+        const fornEscJs = String(forn).replace(/'/g, "\\'");
+        return `<div class="forn-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+            <b>🚚 ${esc(forn)} (${arr.length} item(ns))</b>
+            <span>
+              <button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important" onclick="gerarPdfFornecedor('${fornEscJs}')">📄 Gerar PDF</button>
+              <button type=button class="btn-mini btn-green" style="background:#0a8a3a;color:#fff!important" onclick="copiarPedidoTexto('${idTxt}')">📋 Copiar pedido</button>
+            </span>
+          </div>
+          <textarea id="${idTxt}" class="forn-msg" readonly>${esc(texto)}</textarea>
+        </div>`;
+      }).join('') : '<p style="color:#666">Nenhum item com <b>Meta &gt; Estoque agora</b>. Preencha as metas na tabela acima para gerar os pedidos.</p>'}
+    </div>
+
+    <div class=card>
+      <h3>🚚 Gerenciar Fornecedores (editar e acrescentar)</h3>
+      <p style="font-size:13px;color:#555">Cadastre ou edite fornecedores e suas palavras-chave (separadas por vírgula) para classificação automática.</p>
+      <div class=grid>
+        <div><label>Novo fornecedor</label><input id=novoFornNome type=text autocomplete="off" placeholder="Ex.: PremieR Distribuidora"></div>
+        <div><label>Marcas / palavras-chave</label><input id=novoFornPalavras type=text autocomplete="off" placeholder="Ex.: premier, guabi, whiskas"></div>
+      </div>
+      <button type=button class="btn btn-green" onclick="adicionarFornecedor()">+ Adicionar fornecedor</button>
+      <p id=msgForn style="font-weight:900;margin:8px 0"></p>
+      <h4 style="margin:12px 0 6px">Fornecedores cadastrados (${db.fornecedores.length})</h4>
+      ${db.fornecedores.map((f, idx) => `<div class="forn-card" style="border-left-color:#1565c0">
+        <div class=grid>
+          <div><label>Nome</label><input id="fornNome_${idx}" type=text value="${esc(f.nome)}"></div>
+          <div><label>Palavras-chave (vírgula)</label><input id="fornPal_${idx}" type=text value="${esc(f.palavras || '')}"></div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type=button class="btn-mini btn-edit" onclick="salvarFornecedorEditado(${idx})">💾 Salvar alteração</button>
+          <button type=button class="btn-mini btn-del" onclick="excluirFornecedor(${idx})">🗑 Excluir</button>
+        </div>
+      </div>`).join('')}
+    </div>`;
   }
   if (tab === 'resumo') {
     const meses = {};
@@ -1424,7 +2021,33 @@ function render() {
       const dd = (+cf.dinheiro_contado || 0) - (+cf.dinheiro_esperado || 0);
       return `<div class="aud-item"><b>${String(cf.data).split('-').reverse().join('/')}</b> (${esc(cf.loja || lojaAtual)})<br>Pix: ${brl(cf.pix_informado)} (${Math.abs(dp) < 0.01 ? '✓' : (dp > 0 ? '+' : '') + brl(dp)}) • Cartão: ${brl(cf.cartao_informado)} (${Math.abs(dc) < 0.01 ? '✓' : (dc > 0 ? '+' : '') + brl(dc)}) • Dinheiro: ${brl(cf.dinheiro_contado)} (${Math.abs(dd) < 0.01 ? '✓' : (dd > 0 ? '+' : '') + brl(dd)})</div>`;
     }).join('') : '<p>Nenhuma conferência completa salva ainda.</p>'}
-    <h3>Auditoria de retificações e exclusões (últimas 30)</h3>${db.auditoria.length ? db.auditoria.map(a => `<div class="aud-item"><b>${esc(a.operacao)}</b> em ${esc(a.data_ref || '')} — ${esc(a.detalhe || '')} (${brl(a.valor_anterior)} → ${brl(a.valor_novo)})</div>`).join('') : '<p>Nenhuma retificação ou exclusão registrada.</p>'}</div>`;
+    <h3>Auditoria de retificações e exclusões</h3>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:13px;cursor:pointer"><input type=checkbox ${ocultarAudAbertura ? 'checked' : ''} style="width:auto;margin:0;min-height:auto" onchange="ocultarAudAbertura=this.checked;render()"> Ocultar ajustes de abertura automática</label>
+    </div>
+    ${(() => {
+      const lista = (db.auditoria || []).filter(a => !(ocultarAudAbertura && /abertura/i.test(String(a.detalhe || ''))));
+      const nExcl = lista.filter(a => /excl/i.test(String(a.operacao || ''))).length;
+      const nRet = lista.filter(a => /retif/i.test(String(a.operacao || ''))).length;
+      const sacosDia = (db.sacosAbertos || []).filter(s => !s.loja || s.loja === lojaAtual);
+      const porDia = {};
+      lista.forEach(a => {
+        const dt = String(a.data_ref || 'sem-data');
+        porDia[dt] = porDia[dt] || [];
+        porDia[dt].push(a);
+      });
+      const resumo = `<div style="margin-bottom:10px"><span class="badge badge-red">Exclusões: ${nExcl}</span><span class="badge badge-amber">Retificações: ${nRet}</span><span class="badge badge-blue">Sacos abertos: ${sacosDia.length}</span></div>`;
+      const blocos = Object.entries(porDia).sort((a, b) => b[0].localeCompare(a[0])).map(([dt, arr]) => {
+        const dtFmt = dt.includes('-') ? dt.split('-').reverse().join('/') : dt;
+        const ex = arr.filter(x => /excl/i.test(String(x.operacao || ''))).length;
+        const re = arr.filter(x => /retif/i.test(String(x.operacao || ''))).length;
+        return `<div class="aud-day">
+          <div class="aud-day-head"><span>📅 ${esc(dtFmt)}</span><span><span class="badge badge-red">${ex} excl.</span><span class="badge badge-amber">${re} retif.</span></span></div>
+          <div style="margin-top:6px">${arr.map(a => `<div class="aud-item"><span class="badge ${/excl/i.test(a.operacao) ? 'badge-red' : 'badge-amber'}">${esc(a.operacao)}</span> ${esc(a.detalhe || '')} — <b>${brl(a.valor_anterior)} → ${brl(a.valor_novo)}</b></div>`).join('')}</div>
+        </div>`;
+      }).join('');
+      return resumo + (blocos || '<p>Nenhuma retificação ou exclusão para exibir com o filtro atual.</p>');
+    })()}</div>`;
   }
   if (tab === 'conta') {
     const pendCount = db.filaEnvio ? db.filaEnvio.length : 0;
