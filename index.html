@@ -221,7 +221,7 @@ const notas = [
 ];
 
 const tabs = [
-  ['painel', 'Painel'], ['venda', 'Vender'], ['granel', 'Ração Granel'], ['gastos', 'Gastos'], ['sangrias', 'Sangrias'],
+  ['painel', 'Painel'], ['venda', 'Vender'], ['gastos', 'Gastos'], ['sangrias', 'Sangrias'],
   ['resumo', 'Resumo'], ['relatorio', 'Relatório (Joel)'], ['produtos', 'Produtos'],
   ['manual', 'Manual'], ['conta', 'Conta']
 ];
@@ -1238,7 +1238,7 @@ function salvarAberturaManual(el) {
 }
 
 function nav() {
-  const vis = meuPapel === 'colaborador' ? tabs.filter(t => ['venda', 'granel', 'gastos', 'manual', 'conta'].includes(t[0])) : tabs;
+  const vis = meuPapel === 'colaborador' ? tabs.filter(t => ['venda', 'gastos', 'manual', 'conta'].includes(t[0])) : tabs;
   document.getElementById('nav').innerHTML = vis.map(t => `<button class="${tab === t[0] ? 'on' : ''}" onclick="tab='${t[0]}';render();if(sessaoCaixa)sincronizarSupa(true)">${t[1]}</button>`).join('');
 }
 
@@ -1255,6 +1255,7 @@ function renderListaProdutos() {
 }
 
 function render() {
+  if (tab === 'granel') tab = 'venda';
   nav();
   let h = '';
   if (tab === 'painel') {
@@ -1290,49 +1291,69 @@ function render() {
     <div class=card><h3>Vendas do dia</h3>${v.length ? v.map(x => `<div class=item-row><span>${esc(x.produto)} — <b>${brl(x.valor)}</b> (${x.pag})</span>${botoesAdmin('vendas', db.vendas.indexOf(x))}</div>`).join('') : 'Nenhuma venda lançada.'}</div>`;
   }
   if (tab === 'venda') {
-    h = `<div class=card><h2>Nova venda</h2><label>Produto</label><input id=prod list=plist placeholder="Nome ou código de barras" oninput="acharProduto(this.value)"><datalist id=plist>${[...db.produtos.map(p => p.nome), ...(db.memoria.prod || [])].filter((v, i, a) => a.indexOf(v) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist><div id=resultadosProduto></div>
-    <label>Quantidade</label><input id=qtd type=number value=1 min=0 step=.01 oninput="calcDesconto()"><label>Preço (vem do Supabase, pode alterar na hora)</label><input id=preco type=number step=.01 oninput="calcDesconto()">
-    <label>Desconto à vista</label><div class=pay style="grid-template-columns:1fr 1fr"><button id=btnPct class=on onclick="tipoDesc='pct';calcDesconto()">Em %</button><button id=btnReal onclick="tipoDesc='real';calcDesconto()">Em R$</button></div>
-    <input id=descPct type=number step=.01 value=0 oninput="calcDesconto()"><p id=precoFinal></p>
-    <div class=pay id=payVenda>${['pix', 'cartao', 'dinheiro'].map(p => `<button class="${pay === p ? 'on' : ''}" onclick="pay='${p}';marcarPay()">${p === 'cartao' ? 'Cartão' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}</div><br>
-    <label>Cliente pagou com (para troco)</label><input id=pagou type=number step=.01 oninput="calcTroco()"><p id=troco></p>
-    <button type=button class="btn btn-blue" onclick="adicionarCarrinho()">➕ Adicionar produto à venda</button><div id=carrinhoLista></div>
-    <h3>Pagamento dividido (opcional)</h3><p>Se pagou em duas formas, digite quanto foi em cada uma. Se foi uma forma só, deixe em branco e escolha acima.</p>
-    <label>Quanto no Pix</label><input id=partePix type=number step=.01 oninput="calcTroco()"><label>Quanto no cartão</label><input id=parteCartao type=number step=.01 oninput="calcTroco()"><label>Quanto em dinheiro</label><input id=parteDinheiro type=number step=.01 oninput="calcTroco()"><p id=msgVenda style="font-weight:900"></p>
-    <button class="btn btn-green" onclick="vender()">Fazer a venda</button></div>`;
-  }
-  if (tab === 'granel') {
-    const graneis = listarRacoesGranel();
     h = barraUndoHtml() + `<div class=card>
-      <h2>Ração a Granel (01 a 50)</h2>
-      <p style="font-size:13px;color:#555;margin-top:-6px">Preço por kg fixo do banco. Digite o <b>valor em R$</b> que o cliente vai pagar (calcula os kg) ou o <b>peso em kg</b> (calcula o valor), e some com os demais itens na venda.</p>
-      <label>Código (01–50 ou 2000000001–2000000050) ou Nome</label>
-      <input id=granelBusca type=text autocomplete="off" placeholder="Ex.: 01, 32, 40 ou 2000000032" oninput="buscarGranel(this.value)">
-      <div id=granelResultados></div>
-      <label>Ração selecionada</label>
-      <input id=granelNome type=text readonly placeholder="Selecione acima">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">Nova venda</h2>
+        <div class=pay style="grid-template-columns:1fr 1fr;width:auto;min-width:260px;margin:0">
+          <button type=button id=btnModoNormal class="${tipoDesc !== 'granel' ? 'on' : ''}" onclick="alternarModoVenda('normal')">Produto</button>
+          <button type=button id=btnModoGranel class="${tipoDesc === 'granel' ? 'on' : ''}" onclick="alternarModoVenda('granel')">⚖️ Granel (01–50)</button>
+        </div>
+      </div>
+
+      <div id=blocoVendaNormal style="display:${tipoDesc === 'granel' ? 'none' : 'block'};margin-top:10px">
+        <label>Produto</label>
+        <input id=prod list=plist autocomplete="off" placeholder="Nome ou código de barras" oninput="acharProduto(this.value)">
+        <datalist id=plist>${[...db.produtos.map(p => p.nome), ...(db.memoria.prod || [])].filter((v, i, a) => a.indexOf(v) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        <div id=resultadosProduto></div>
+        <div class=grid>
+          <div><label>Quantidade</label><input id=qtd type=number value=1 min=0 step=.01 autocomplete="off" oninput="calcDesconto()"></div>
+          <div><label>Preço (Supabase)</label><input id=preco type=number step=.01 autocomplete="off" oninput="calcDesconto()"></div>
+        </div>
+        <label>Desconto à vista</label>
+        <div class=pay style="grid-template-columns:1fr 1fr">
+          <button type=button id=btnPct class=on onclick="tipoDesc='pct';calcDesconto()">Em %</button>
+          <button type=button id=btnReal onclick="tipoDesc='real';calcDesconto()">Em R$</button>
+        </div>
+        <input id=descPct type=number step=.01 value=0 autocomplete="off" oninput="calcDesconto()">
+        <p id=precoFinal></p>
+      </div>
+
+      <div id=blocoVendaGranel style="display:${tipoDesc === 'granel' ? 'block' : 'none'};margin-top:10px">
+        <label>Ração a granel (01–50, 2000000001–2000000050 ou nome)</label>
+        <input id=granelBusca type=text autocomplete="off" placeholder="Ex.: 01, 32, 40 ou 2000000032" oninput="buscarGranel(this.value)">
+        <div id=granelResultados></div>
+        <label>Ração selecionada</label>
+        <input id=granelNome type=text readonly placeholder="Digite 01–50 para selecionar">
+        <div class=grid>
+          <div><label>Preço por kg (fixo do banco)</label><input id=granelPrecoKg type=number step=.01 min=0 readonly style="background:#f5f5f5;color:#333;font-weight:800" placeholder="0.00"></div>
+          <div><label>Valor a pagar (R$)</label><input id=granelValorPago type=text inputmode="decimal" autocomplete="off" placeholder="Ex.: 15,00" oninput="calcGranelPorValor()"></div>
+        </div>
+        <div class=grid>
+          <div><label>Quantidade / Peso (kg)</label><input id=granelKg type=number step=.001 min=0 value=1 autocomplete="off" placeholder="Ex.: 1.5" oninput="calcGranelPorKg()"></div>
+          <div><label>Total do item</label><div class=big id=granelTotal style="padding:10px 0;color:#0a8a3a">R$ 0,00</div></div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin-bottom:8px">
+        <div class=pay id=payVenda style="margin:0">${['pix', 'cartao', 'dinheiro'].map(p => `<button type=button class="${pay === p ? 'on' : ''}" onclick="pay='${p}';marcarPay()">${p === 'cartao' ? 'Cartão' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}</div>
+        <button type=button class="btn-mini btn-blue" style="height:52px;padding:0 16px;border-radius:14px;font-size:15px" onclick="adicionarItemUnificado()" title="Adicionar e abrir próximo espaço">+</button>
+      </div>
+
+      <label>Cliente pagou com (para troco)</label>
+      <input id=pagou type=number step=.01 autocomplete="off" oninput="calcTroco()">
+      <p id=troco></p>
+      <div id=carrinhoLista></div>
+
+      <h3>Pagamento dividido (opcional)</h3>
+      <p style="font-size:13px;color:#555">Se pagou em duas formas, digite quanto foi em cada uma. Se foi uma forma só, deixe em branco e escolha acima.</p>
       <div class=grid>
-        <div><label>Preço por kg (fixo do banco)</label><input id=granelPrecoKg type=number step=.01 min=0 readonly style="background:#f5f5f5;color:#333;font-weight:800" placeholder="0.00"></div>
-        <div><label>Valor que o cliente vai pagar (R$)</label><input id=granelValorPago type=text inputmode="decimal" autocomplete="off" placeholder="Ex.: 15,00" oninput="calcGranelPorValor()"></div>
+        <div><label>Quanto no Pix</label><input id=partePix type=number step=.01 autocomplete="off" oninput="calcTroco()"></div>
+        <div><label>Quanto no cartão</label><input id=parteCartao type=number step=.01 autocomplete="off" oninput="calcTroco()"></div>
       </div>
-      <div class=grid>
-        <div><label>Quantidade calculada (kg)</label><input id=granelKg type=number step=.001 min=0 value=1 autocomplete="off" placeholder="Ex.: 1.5" oninput="calcGranelPorKg()"></div>
-        <div><label>Total do item</label><div class=big id=granelTotal style="padding:10px 0;color:#0a8a3a">R$ 0,00</div></div>
-      </div>
-      <div class=pay id=payGranel>${['pix', 'cartao', 'dinheiro'].map(p => `<button type=button class="${pay === p ? 'on' : ''}" onclick="pay='${p}';marcarPayGranel()">${p === 'cartao' ? 'Cartão' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}</div><br>
-      <p id=msgGranel style="font-weight:900"></p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <button type=button class="btn btn-blue" onclick="adicionarGranelNaVenda()">➕ Somar na venda (carrinho)</button>
-        <button type=button class="btn btn-green" onclick="venderGranel()">Vender agora</button>
-      </div>
-      <div id=granelCarrinhoResumo style="margin-top:12px"></div>
-    </div>
-    <div class=card>
-      <h3>Lista de rações a granel cadastradas (${graneis.length})</h3>
-      ${graneis.length ? graneis.map(p => {
-        const num = numeroCurtoGranel(p.codigo);
-        return `<div class=item-row><span><b>#${num}</b> (${esc(p.codigo)}) — ${esc(p.nome)} — <b>${brl(p.preco)}/kg</b></span><button type=button class="btn-mini btn-edit" onclick="selecionarGranel('${String(p.codigo).replace(/'/g, '')}')">Selecionar</button></div>`;
-      }).join('') : '<p style="color:#666">Nenhuma ração com código entre 2000000001 e 2000000050 cadastrada ainda. Cadastre na aba Produtos usando esses códigos.</p>'}
+      <label>Quanto em dinheiro</label>
+      <input id=parteDinheiro type=number step=.01 autocomplete="off" oninput="calcTroco()">
+      <p id=msgVenda style="font-weight:900"></p>
+      <button type=button class="btn btn-green" onclick="venderPorCarrinho()">🛒 Vender por carrinho</button>
     </div>`;
   }
   if (tab === 'gastos') {
@@ -1430,7 +1451,6 @@ function render() {
   encherMemoria();
   if (tab === 'painel') montarContagem();
   if (tab === 'venda') mostrarCarrinho();
-  if (tab === 'granel') renderResumoCarrinhoGranel();
   if (tab === 'produtos') renderListaProdutos();
   colorirDinheiro();
 }
@@ -2005,6 +2025,78 @@ function adicionarCarrinho() {
     m.textContent = '✅ Produto empilhado na venda. Pode adicionar outro.';
     m.style.color = '#168a2e';
   }
+}
+
+function alternarModoVenda(modo) {
+  tipoDesc = modo === 'granel' ? 'granel' : 'pct';
+  const nEl = document.getElementById('blocoVendaNormal');
+  const gEl = document.getElementById('blocoVendaGranel');
+  const bN = document.getElementById('btnModoNormal');
+  const bG = document.getElementById('btnModoGranel');
+  if (nEl) nEl.style.display = modo === 'granel' ? 'none' : 'block';
+  if (gEl) gEl.style.display = modo === 'granel' ? 'block' : 'none';
+  if (bN) bN.className = modo === 'granel' ? '' : 'on';
+  if (bG) bG.className = modo === 'granel' ? 'on' : '';
+}
+
+function adicionarItemUnificado() {
+  if (tipoDesc === 'granel') {
+    adicionarGranelNaVenda();
+    const bEl = document.getElementById('granelBusca');
+    const kgEl = document.getElementById('granelKg');
+    if (kgEl) kgEl.value = 1;
+    if (bEl) { bEl.value = ''; bEl.focus(); }
+    calcGranelPorKg();
+  } else {
+    adicionarCarrinho();
+    const pEl = document.getElementById('prod');
+    if (pEl) pEl.focus();
+  }
+}
+
+function venderPorCarrinho() {
+  if (!exigirOnlineLogado('msgVenda')) return;
+  const itens = [...carrinho];
+  const granelAtual = (tipoDesc === 'granel') ? montarItemGranelAtual() : null;
+  if (granelAtual) itens.push(granelAtual);
+  const normalAtual = (tipoDesc !== 'granel') ? itemAtual() : null;
+  if (normalAtual && normalAtual.produto && normalAtual.qtd > 0 && normalAtual.preco > 0) itens.push(normalAtual);
+
+  const m = document.getElementById('msgVenda');
+  if (!itens.length) {
+    if (m) {
+      m.textContent = '🔴 Adicione pelo menos um produto ou ração ao carrinho.';
+      m.style.color = '#d61f1f';
+    }
+    return;
+  }
+  const total = itens.reduce((a, x) => a + (+x.valor || 0), 0);
+  const pPix = +(document.getElementById('partePix').value) || 0;
+  const pCar = +(document.getElementById('parteCartao').value) || 0;
+  const pDin = +(document.getElementById('parteDinheiro').value) || 0;
+  let partes = [['pix', pPix], ['cartao', pCar], ['dinheiro', pDin]].filter(x => x[1] > 0);
+  const soma = partes.reduce((a, x) => a + x[1], 0);
+  if (partes.length && Math.abs(soma - total) > 0.01) {
+    if (m) {
+      m.textContent = '🔴 Pagamento dividido não fecha: total ' + brl(total) + ', você digitou ' + brl(soma) + '.';
+      m.style.color = '#d61f1f';
+    }
+    return;
+  }
+  if (!partes.length) partes = [[pay, total]];
+  const nome = itens.map(x => x.produto + (x.qtd ? ' (' + x.qtd + 'x)' : '')).join(' + ');
+  const qtdTot = itens.reduce((a, x) => a + (+x.qtd || 1), 0);
+  partes.forEach(([pg, valor]) => {
+    const cid = uid('venda');
+    db.vendas.push({ client_id: cid, data, produto: nome, qtd: qtdTot, preco: total, valor, pag: pg });
+    gravarLancamentoSupa({ client_id: cid, tipo: 'venda', data, produto: nome, quantidade: qtdTot, preco: total, valor, pagamento: pg });
+  });
+  itens.forEach(x => lembrar('prod', x.produto));
+  carrinho = [];
+  _granelItemAtual = null;
+  save();
+  tab = meuPapel === 'colaborador' ? 'venda' : 'painel';
+  render();
 }
 
 function vender() {
