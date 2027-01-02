@@ -388,7 +388,7 @@ const notas = [
 ];
 
 const tabs = [
-  ['painel', 'Painel'], ['venda', 'Vender'], ['gastos', 'Gastos'], ['sangrias', 'Sangrias'],
+  ['painel', 'Painel'], ['venda', 'Vender'], ['vendas_dia', 'Vendas do dia'], ['gastos', 'Gastos'], ['sangrias', 'Sangrias'],
   ['resumo', 'Resumo'], ['pedidos', 'Rank & Pedidos'], ['relatorio', 'Relatório (Joel)'], ['produtos', 'Produtos'],
   ['manual', 'Manual'], ['conta', 'Conta']
 ];
@@ -2015,7 +2015,7 @@ function salvarAberturaManual(el) {
 }
 
 const tabIcons = {
-  painel: '📊', venda: '🛒', gastos: '💸', sangrias: '🏧',
+  painel: '📊', venda: '🛒', vendas_dia: '🧾', gastos: '💸', sangrias: '🏧',
   resumo: '📅', pedidos: '📦', relatorio: '📋', produtos: '🏷️',
   manual: '📖', conta: '👤'
 };
@@ -2028,7 +2028,7 @@ function toggleSidebar() {
 }
 
 function nav() {
-  const vis = meuPapel === 'colaborador' ? tabs.filter(t => ['venda', 'gastos', 'manual', 'conta'].includes(t[0])) : tabs;
+  const vis = meuPapel === 'colaborador' ? tabs.filter(t => ['venda', 'vendas_dia', 'gastos', 'manual', 'conta'].includes(t[0])) : tabs;
   const navEl = document.getElementById('nav');
   if (!navEl) return;
   navEl.innerHTML = vis.map(t => `<button type="button" class="${tab === t[0] ? 'on' : ''}" aria-current="${tab === t[0] ? 'page' : 'false'}" onclick="tab='${t[0]}';render();if(sessaoCaixa)sincronizarSupa(true)"><span>${tabIcons[t[0]] || '•'}</span><span class="nav-label">${t[1]}</span></button>`).join('');
@@ -2177,6 +2177,46 @@ function render() {
       <input id=parteDinheiro type=number step=.01 autocomplete="off" oninput="calcTroco()">
       <p id=msgVenda style="font-weight:900"></p>
       <button type=button class="btn btn-green" onclick="venderPorCarrinho()">🛒 Vender por carrinho</button>
+    </div>
+    <div class=card style="padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <span>🧾 <b>${db.vendas.filter(x => x.data === data).length}</b> venda(s) registrada(s) hoje (${data.split('-').reverse().join('/')}).</span>
+      <button type=button class="btn-mini btn-blue" style="padding:8px 12px" onclick="tab='vendas_dia';render()">Ver Vendas do dia</button>
+    </div>`;
+  }
+  if (tab === 'vendas_dia') {
+    const vd = db.vendas.filter(x => x.data === data);
+    const totD = sum(vd, () => 1);
+    const pixD = sum(vd, x => x.pag === 'pix');
+    const cartD = sum(vd, x => x.pag === 'cartao');
+    const dinD = sum(vd, x => x.pag === 'dinheiro');
+    h = barraUndoHtml() + `<div class=card>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">🧾 Vendas do dia (${vd.length})</h2>
+        <button type=button class="btn-mini btn-blue" style="padding:8px 12px" onclick="sincronizarSupa(false)">🔄 Atualizar</button>
+      </div>
+      <label>Data</label>
+      <input type=date value=${data} onchange="data=this.value;render();if(sessaoCaixa)sincronizarSupa(false)">
+      <div class="grid grid-kpi" style="margin-top:6px">
+        <div class="kpi-card"><div class=lab>Total do dia</div><div class="big ok">${brl(totD)}</div></div>
+        <div class="kpi-card"><div class=lab>Pix</div><div class="big ok">${brl(pixD)}</div></div>
+        <div class="kpi-card"><div class=lab>Cartão</div><div class="big ok">${brl(cartD)}</div></div>
+        <div class="kpi-card"><div class=lab>Dinheiro</div><div class="big azul">${brl(dinD)}</div></div>
+      </div>
+    </div>
+    <div class=card>
+      <h3>Últimas vendas (${vd.length}) — mais recente primeiro</h3>
+      <p style="font-size:13px;color:#555;margin-top:-6px">Confira aqui antes de lançar novamente para evitar venda duplicada.</p>
+      ${!vd.length ? '<p>Nenhuma venda lançada neste dia.</p>' : vd.slice().reverse().map((x, i) => {
+        const num = vd.length - i;
+        const subItens = quebrarItensVenda(x);
+        return `<div class="venda-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <span><span class="badge badge-blue">#${num}</span> <span class="badge badge-green">${esc(x.pag)}</span> <b>${brl(x.valor)}</b></span>
+            ${botoesAdmin('vendas', db.vendas.indexOf(x))}
+          </div>
+          <div style="margin-top:6px">${subItens.map(it => `<div class="venda-subitem">${esc(it.nome)} — <b>${it.ehGranel ? +it.qtdCheia.toFixed(3) + ' kg' : +it.qtdCheia.toFixed(3) + 'x'}</b></div>`).join('')}</div>
+        </div>`;
+      }).join('')}
     </div>`;
   }
   if (tab === 'gastos') {
@@ -2394,13 +2434,24 @@ function render() {
       : `<form onsubmit="event.preventDefault();entrarCaixa()"><label>E-mail</label><input id=emailCaixa type=email autocomplete="username" placeholder="jmracoess@gmail.com"><label>Senha</label><div style="display:flex;gap:8px"><input id=senhaCaixa type=password autocomplete="current-password" style="flex:1"><button type=button onclick="verSenha(this)" style="border-radius:12px;padding:0 14px;font-weight:900">👁 Mostrar</button></div><button type=submit class="btn btn-blue">Entrar</button></form><p id=msgLogin style="font-weight:900"></p><p>Administrador: Joel e Jacqueline. Colaborador: só tela de venda e gastos.</p>`}</div>`;
   }
   if (tab === 'manual') {
-    h = `<div class=card><h2>Manual do caixa</h2>
-    <h3>1. Abrir o caixa</h3><p>No Painel, toque em <b>Abertura do caixa</b> e conte as cédulas e moedas com os botões + e −. Fica salvo automaticamente no banco de dados.</p>
-    <h3>2. Vender</h3><p>Toque em <b>Vender</b>, escreva o produto, quantidade e preço, escolha Pix, cartão ou dinheiro e aperte <b>Vender por carrinho</b>. Cada venda sobe imediatamente para todos os dispositivos.</p>
-    <h3>3. Gasto, Sangria, Suprimento e Boleto</h3><p>Saídas acima do dinheiro em caixa são bloqueadas. O administrador pode retificar (✏️), excluir (🗑) ou clicar em <b>↩️ Desfazer</b> para reverter a última alteração.</p>
-    <h3>4. Produtos e Atualização de Preço</h3><p>Na aba <b>Produtos</b>, use a busca para localizar um item, clique em <b>✏️ Preço/Editar</b> para alterar o valor direto no banco de dados (atualiza em todos os aparelhos na hora) ou cadastre novos produtos.</p>
-    <h3>5. Multi-dispositivos</h3><p>Se o colaborador ou administrador sair do celular e abrir no computador, tudo o que foi salvo no banco carrega automaticamente. A última atualização sempre prevalece.</p>
-    <h3>Backup</h3><p><button class="btn btn-green" onclick="backup()">Baixar backup dos dados</button></p><p><label>Restaurar um backup baixado</label><input type=file id=arqBackup accept=".json,application/json" onchange="restaurar(this)"></p></div>`;
+    const manualColab = `<div class="manual-sec"><h3>Manual do Colaborador</h3>
+      <p><b>1. Vender (Produto ou Granel 01–50):</b> na aba <b>Vender</b>, busque pelo nome ou código de barras. Para ração a granel, use <b>⚖️ Granel (01–50)</b> — se não estiver na lista local, o sistema busca direto no Supabase. Escolha Pix, Cartão ou Dinheiro (ou pagamento dividido) e clique em <b>🛒 Vender por carrinho</b>.</p>
+      <p><b>2. Abrir saco para granel:</b> na aba <b>Vender</b>, selecione a ração (código 01–50 ou nome) e toque em <b>📦 Abrir saco p/ granel</b>. Isso registra a baixa de −1 saco no estoque sem movimentar dinheiro no caixa.</p>
+      <p><b>3. Vendas do dia:</b> use a aba <b>🧾 Vendas do dia</b> para conferir o que já foi vendido hoje (da mais recente para a mais antiga) e evitar lançar a mesma venda duas vezes.</p>
+      <p><b>4. Gastos:</b> na aba <b>Gastos</b>, lance apenas saídas do caixa com descrição clara e valor. O sistema bloqueia gastos maiores que o dinheiro disponível em caixa.</p>
+      <p><b>5. Segurança:</b> o colaborador não pode apagar, retificar lançamentos, fazer conferência de caixa nem alterar preços/estoque em lote. Se errar algum lançamento, avise o administrador (Joel ou Jacqueline).</p>
+    </div>`;
+    const manualAdmin = ehAdmin() ? `<div class="manual-sec"><h3>Manual do Administrador (Joel e Jacqueline)</h3>
+      <p><b>1. Abertura e Conferência (Painel):</b> informe a abertura de caixa e use <b>Contar o dinheiro</b> (abertura/fechamento). Preencha Pix, Cartão e Dinheiro contado para salvar a conferência completa no Supabase.</p>
+      <p><b>2. Retificar, Excluir e Desfazer:</b> nos lançamentos do dia, utilize <b>✏️ Retificar</b>, <b>🗑 Excluir</b> ou <b>↩️ Desfazer</b>. Todas as alterações críticas ficam protegidas pelas políticas RLS do Supabase.</p>
+      <p><b>3. Sangrias, Complementos e Boletos:</b> na aba <b>Sangrias</b>, registre retiradas, reforços de troco e pagamentos de boleto.</p>
+      <p><b>4. Rank &amp; Pedidos / Produtos:</b> acompanhe o Top 10, granel em kg e sacos abertos. Na tabela de reposição, <b>Meta = 0</b> atualiza só estoque; <b>Meta &gt; Estoque</b> entra no pedido por fornecedor (WhatsApp/PDF). Na aba <b>Produtos</b>, edite preços e apresentações direto no banco.</p>
+      <p><b>5. Multi-loja e Backup:</b> troque a loja no seletor do topo. Exporte backups periódicos abaixo antes de grandes alterações.</p>
+    </div>
+    <h3>Backup</h3>
+    <p><button class="btn btn-green" onclick="backup()">Baixar backup dos dados</button></p>
+    <p><label>Restaurar um backup baixado</label><input type=file id=arqBackup accept=".json,application/json" onchange="restaurar(this)"></p>` : '';
+    h = `<div class=card><h2>Manual do caixa — JM Pet</h2>${manualColab}${manualAdmin}</div>`;
   }
   if (tab === 'produtos') {
     h = barraUndoHtml() + `<div class=card><h2>Cadastrar produto</h2><label>Nome</label><input id=pn placeholder="Ex.: Ração Pedigree 15kg"><label>Código de barras</label><input id=pc><label>Preço</label><input id=pp type=number step=.01 placeholder="Ex.: 180.00">
@@ -2682,13 +2733,15 @@ function restaurar(inp) {
 
 let _granelItemAtual = null;
 
+let _buscaGranelTimer = null;
 function buscarGranel(termo) {
   const resEl = document.getElementById('granelResultados');
   if (!resEl) return;
+  clearTimeout(_buscaGranelTimer);
   const t = String(termo || '').trim();
   if (!t) { resEl.innerHTML = ''; return; }
   const codNorm = normalizarCodigoGranel(t);
-  const q = t.toLowerCase();
+  const q = semAcento(t);
   const graneis = listarRacoesGranel();
   let achados = [];
   if (codNorm) {
@@ -2696,19 +2749,46 @@ function buscarGranel(termo) {
   }
   if (!achados.length) {
     achados = graneis.filter(p =>
-      (p.nome || '').toLowerCase().includes(q) ||
+      semAcento(p.nome || '').includes(q) ||
       String(p.codigo || '').includes(t) ||
       numeroCurtoGranel(p.codigo) === t.padStart(2, '0')
     );
   }
-  if (achados.length === 1 && codNorm && String(achados[0].codigo).trim() === codNorm) {
-    selecionarGranel(achados[0].codigo);
-    resEl.innerHTML = '';
-    return;
+  const renderAchados = (lista) => {
+    if (lista.length === 1 && codNorm && String(lista[0].codigo).trim() === codNorm) {
+      selecionarGranel(lista[0].codigo);
+      resEl.innerHTML = '';
+      return;
+    }
+    resEl.innerHTML = lista.length
+      ? `<div class="busca-dropdown">${lista.slice(0, 15).map(p => `<button type=button onclick="selecionarGranel(${jsArg(p.codigo)})"><b>#${numeroCurtoGranel(p.codigo)}</b> ${esc(p.nome)} (${esc(p.codigo)}) — <b>${brl(p.preco)}/kg</b></button>`).join('')}</div>`
+      : '<p class=bad>Ração a granel não encontrada (use 01–50, 2000000001–2000000050 ou nome).</p>';
+  };
+  renderAchados(achados);
+  // Se estiver online e não encontrou localmente (ou lista local vazia), busca direto no Supabase
+  if (estaOnlineELogado() && (!achados.length || !graneis.length)) {
+    _buscaGranelTimer = setTimeout(async () => {
+      try {
+        const rs = await buscarProdutoSupa(codNorm || t);
+        const inp = document.getElementById('granelBusca');
+        if (!inp || inp.value.trim() !== t) return;
+        let novos = 0;
+        (rs || []).forEach(x => {
+          if (db.produtos.some(p => String(p.id) === String(x.id))) return;
+          db.produtos.push(produtoDeLinha(x));
+          novos++;
+        });
+        if (novos) save();
+        const atualizados = listarRacoesGranel().filter(p =>
+          (codNorm && String(p.codigo).trim() === codNorm) ||
+          semAcento(p.nome || '').includes(q) ||
+          String(p.codigo || '').includes(t) ||
+          numeroCurtoGranel(p.codigo) === t.padStart(2, '0')
+        );
+        renderAchados(atualizados);
+      } catch (_e) {}
+    }, 200);
   }
-  resEl.innerHTML = achados.length
-    ? achados.slice(0, 10).map(p => `<button type=button style="display:block;width:100%;text-align:left;margin:4px 0;padding:10px;border-radius:10px" onclick="selecionarGranel(${jsArg(p.codigo)})"><b>#${numeroCurtoGranel(p.codigo)}</b> ${esc(p.nome)} (${esc(p.codigo)}) — <b>${brl(p.preco)}/kg</b></button>`).join('')
-    : '<p class=bad>Ração a granel não encontrada (use 01–50, 2000000001–2000000050 ou nome).</p>';
 }
 
 function selecionarGranel(codigo) {
