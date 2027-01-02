@@ -1303,22 +1303,29 @@ function render() {
   }
   if (tab === 'granel') {
     const graneis = listarRacoesGranel();
-    h = `<div class=card>
+    h = barraUndoHtml() + `<div class=card>
       <h2>Ração a Granel (01 a 50)</h2>
-      <p style="font-size:13px;color:#555;margin-top:-6px">Digite o número curto (<b>01</b> até <b>50</b>), o código completo (<b>2000000001</b> até <b>2000000050</b>) ou o nome da ração. O valor total é calculado pelo peso em kg.</p>
+      <p style="font-size:13px;color:#555;margin-top:-6px">Preço por kg fixo do banco. Digite o <b>valor em R$</b> que o cliente vai pagar (calcula os kg) ou o <b>peso em kg</b> (calcula o valor), e some com os demais itens na venda.</p>
       <label>Código (01–50 ou 2000000001–2000000050) ou Nome</label>
-      <input id=granelBusca type=text autocomplete="off" placeholder="Ex.: 01, 40 ou 2000000040" oninput="buscarGranel(this.value)">
+      <input id=granelBusca type=text autocomplete="off" placeholder="Ex.: 01, 32, 40 ou 2000000032" oninput="buscarGranel(this.value)">
       <div id=granelResultados></div>
       <label>Ração selecionada</label>
       <input id=granelNome type=text readonly placeholder="Selecione acima">
       <div class=grid>
-        <div><label>Preço por kg (R$)</label><input id=granelPrecoKg type=number step=.01 min=0 autocomplete="off" placeholder="Ex.: 10.00" oninput="calcGranel()"></div>
-        <div><label>Quantidade (kg)</label><input id=granelKg type=number step=.001 min=0 value=1 autocomplete="off" placeholder="Ex.: 2 ou 0.5" oninput="calcGranel()"></div>
+        <div><label>Preço por kg (fixo do banco)</label><input id=granelPrecoKg type=number step=.01 min=0 readonly style="background:#f5f5f5;color:#333;font-weight:800" placeholder="0.00"></div>
+        <div><label>Valor que o cliente vai pagar (R$)</label><input id=granelValorPago type=text inputmode="decimal" autocomplete="off" placeholder="Ex.: 15,00" oninput="calcGranelPorValor()"></div>
       </div>
-      <p>Total: <b class=big id=granelTotal>R$ 0,00</b></p>
+      <div class=grid>
+        <div><label>Quantidade calculada (kg)</label><input id=granelKg type=number step=.001 min=0 value=1 autocomplete="off" placeholder="Ex.: 1.5" oninput="calcGranelPorKg()"></div>
+        <div><label>Total do item</label><div class=big id=granelTotal style="padding:10px 0;color:#0a8a3a">R$ 0,00</div></div>
+      </div>
       <div class=pay id=payGranel>${['pix', 'cartao', 'dinheiro'].map(p => `<button type=button class="${pay === p ? 'on' : ''}" onclick="pay='${p}';marcarPayGranel()">${p === 'cartao' ? 'Cartão' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}</div><br>
       <p id=msgGranel style="font-weight:900"></p>
-      <button type=button class="btn btn-green" onclick="venderGranel()">Vender ração a granel</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <button type=button class="btn btn-blue" onclick="adicionarGranelNaVenda()">➕ Somar na venda (carrinho)</button>
+        <button type=button class="btn btn-green" onclick="venderGranel()">Vender agora</button>
+      </div>
+      <div id=granelCarrinhoResumo style="margin-top:12px"></div>
     </div>
     <div class=card>
       <h3>Lista de rações a granel cadastradas (${graneis.length})</h3>
@@ -1423,6 +1430,7 @@ function render() {
   encherMemoria();
   if (tab === 'painel') montarContagem();
   if (tab === 'venda') mostrarCarrinho();
+  if (tab === 'granel') renderResumoCarrinhoGranel();
   if (tab === 'produtos') renderListaProdutos();
   colorirDinheiro();
 }
@@ -1722,6 +1730,8 @@ function restaurar(inp) {
   });
 }
 
+let _granelItemAtual = null;
+
 function buscarGranel(termo) {
   const resEl = document.getElementById('granelResultados');
   if (!resEl) return;
@@ -1754,24 +1764,49 @@ function buscarGranel(termo) {
 function selecionarGranel(codigo) {
   const p = listarRacoesGranel().find(x => String(x.codigo).trim() === String(codigo).trim());
   if (!p) return;
+  _granelItemAtual = p;
   const nEl = document.getElementById('granelNome');
   const pEl = document.getElementById('granelPrecoKg');
   const bEl = document.getElementById('granelBusca');
   const rEl = document.getElementById('granelResultados');
+  const vEl = document.getElementById('granelValorPago');
   const num = numeroCurtoGranel(p.codigo);
+  const precoFixo = Number(p.preco || 0);
   if (nEl) nEl.value = `#${num} ${p.nome} (${p.codigo})`;
-  if (pEl) pEl.value = Number(p.preco || 0).toFixed(2);
+  if (pEl) pEl.value = precoFixo.toFixed(2);
   if (bEl) bEl.value = num;
   if (rEl) rEl.innerHTML = '';
-  calcGranel();
+  if (vEl && String(vEl.value || '').trim() !== '') {
+    calcGranelPorValor();
+  } else {
+    calcGranelPorKg();
+  }
 }
 
-function calcGranel() {
-  const p = +(document.getElementById('granelPrecoKg') || {}).value || 0;
+function calcGranelPorValor() {
+  const precoKg = _granelItemAtual ? Number(_granelItemAtual.preco || 0) : (+(document.getElementById('granelPrecoKg') || {}).value || 0);
+  const valorPago = parseValorBR((document.getElementById('granelValorPago') || {}).value || '');
+  const kgEl = document.getElementById('granelKg');
+  const totEl = document.getElementById('granelTotal');
+  if (precoKg > 0 && valorPago > 0) {
+    const kg = +(valorPago / precoKg).toFixed(3);
+    if (kgEl) kgEl.value = kg;
+    if (totEl) totEl.textContent = brl(valorPago);
+  } else {
+    if (totEl) totEl.textContent = brl(0);
+  }
+}
+
+function calcGranelPorKg() {
+  const precoKg = _granelItemAtual ? Number(_granelItemAtual.preco || 0) : (+(document.getElementById('granelPrecoKg') || {}).value || 0);
   const kg = +(document.getElementById('granelKg') || {}).value || 0;
-  const tot = Math.max(0, p * kg);
-  const el = document.getElementById('granelTotal');
-  if (el) el.textContent = brl(tot);
+  const vEl = document.getElementById('granelValorPago');
+  const totEl = document.getElementById('granelTotal');
+  const total = Math.max(0, precoKg * kg);
+  if (vEl && document.activeElement !== vEl) {
+    vEl.value = total > 0 ? total.toFixed(2).replace('.', ',') : '';
+  }
+  if (totEl) totEl.textContent = brl(total);
 }
 
 function marcarPayGranel() {
@@ -1781,32 +1816,83 @@ function marcarPayGranel() {
   if (bs[mapa[pay]]) bs[mapa[pay]].classList.add('on');
 }
 
-function venderGranel() {
+function montarItemGranelAtual() {
+  if (!_granelItemAtual) return null;
+  const precoKg = Number(_granelItemAtual.preco || 0);
+  const valorPago = parseValorBR((document.getElementById('granelValorPago') || {}).value || '');
+  let kg = +(document.getElementById('granelKg') || {}).value || 0;
+  let total = 0;
+  if (precoKg <= 0) return null;
+  if (valorPago > 0) {
+    total = valorPago;
+    kg = +(valorPago / precoKg).toFixed(3);
+  } else if (kg > 0) {
+    total = +(precoKg * kg).toFixed(2);
+  }
+  if (kg <= 0 || total <= 0) return null;
+  const num = numeroCurtoGranel(_granelItemAtual.codigo);
+  return {
+    produto: `#${num} ${_granelItemAtual.nome} (${kg} kg @ ${brl(precoKg)}/kg)`,
+    qtd: kg,
+    preco: precoKg,
+    valor: total
+  };
+}
+
+function renderResumoCarrinhoGranel() {
+  const el = document.getElementById('granelCarrinhoResumo');
+  if (!el) return;
+  if (!carrinho.length) { el.innerHTML = ''; return; }
+  const tot = carrinho.reduce((a, x) => a + (+x.valor || 0), 0);
+  el.innerHTML = `<div class="undo-bar"><span><b>Carrinho da venda (${carrinho.length} item(ns)):</b> ${brl(tot)}</span><button type="button" class="btn-mini btn-edit" onclick="tab='venda';render()">Ir para Vender</button></div>`;
+}
+
+function adicionarGranelNaVenda() {
   if (!exigirOnlineLogado('msgGranel')) return;
-  const nome = (document.getElementById('granelNome') || {}).value || '';
-  const precoKg = +(document.getElementById('granelPrecoKg') || {}).value || 0;
-  const kg = +(document.getElementById('granelKg') || {}).value || 0;
+  const item = montarItemGranelAtual();
   const msg = document.getElementById('msgGranel');
-  if (!nome || precoKg <= 0 || kg <= 0) {
+  if (!item) {
     if (msg) {
-      msg.textContent = '🔴 Selecione a ração a granel e informe preço/kg e peso (kg) maiores que zero.';
+      msg.textContent = '🔴 Selecione a ração a granel e informe o valor em R$ ou peso em kg.';
       msg.style.color = '#d61f1f';
     }
     return;
   }
-  const total = precoKg * kg;
-  const descVenda = `${nome} — ${kg} kg (${brl(precoKg)}/kg)`;
-  const cid = uid('venda');
-  db.vendas.push({ client_id: cid, data, produto: descVenda, qtd: kg, preco: precoKg, valor: total, pag: pay });
-  gravarLancamentoSupa({ client_id: cid, tipo: 'venda', data, produto: descVenda, quantidade: kg, preco: precoKg, valor: total, pagamento: pay });
-  save();
+  carrinho.push(item);
+  lembrar('prod', item.produto);
+  const vEl = document.getElementById('granelValorPago');
+  if (vEl) vEl.value = '';
+  renderResumoCarrinhoGranel();
   if (msg) {
-    msg.textContent = `✅ Venda a granel registrada: ${kg} kg = ${brl(total)} (${pay}).`;
+    msg.textContent = `✅ Somado à venda: ${item.produto} = ${brl(item.valor)}. Pode adicionar outro ou ir em Vender.`;
     msg.style.color = '#0a8a3a';
   }
-  const kgEl = document.getElementById('granelKg');
-  if (kgEl) kgEl.value = 1;
-  calcGranel();
+}
+
+function venderGranel() {
+  if (!exigirOnlineLogado('msgGranel')) return;
+  const atual = montarItemGranelAtual();
+  const itens = [...carrinho];
+  if (atual) itens.push(atual);
+  const msg = document.getElementById('msgGranel');
+  if (!itens.length) {
+    if (msg) {
+      msg.textContent = '🔴 Selecione a ração a granel e informe o valor em R$ ou peso em kg.';
+      msg.style.color = '#d61f1f';
+    }
+    return;
+  }
+  const total = itens.reduce((a, x) => a + (+x.valor || 0), 0);
+  const nome = itens.map(x => x.produto).join(' + ');
+  const qtdTot = itens.reduce((a, x) => a + (+x.qtd || 0), 0);
+  const cid = uid('venda');
+  db.vendas.push({ client_id: cid, data, produto: nome, qtd: qtdTot, preco: total, valor: total, pag: pay });
+  gravarLancamentoSupa({ client_id: cid, tipo: 'venda', data, produto: nome, quantidade: qtdTot, preco: total, valor: total, pagamento: pay });
+  carrinho = [];
+  _granelItemAtual = null;
+  save();
+  tab = meuPapel === 'colaborador' ? 'venda' : 'painel';
+  render();
 }
 
 async function acharProduto(t) {
