@@ -116,7 +116,7 @@ button,input{touch-action:manipulation}
       <b>Lembrete para administradores:</b> digite o nome do <b>pássaro</b>.
     </p>
     <label>Senha de exclusão</label>
-    <input id="senhaExclLoja" type="password" placeholder="Digite a senha...">
+    <input id="senhaExclLoja" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security:disc" placeholder="Digite a senha...">
     <p id="msgExclLoja" style="font-weight:900;margin:6px 0 12px"></p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
       <button type="button" class="btn btn-gray" onclick="fecharModalExcluirLoja()">Cancelar</button>
@@ -1026,9 +1026,9 @@ async function sincronizarSupa(silencioso) {
     }
 
     if (Array.isArray(confs)) {
-      const novasConfs = {};
+      const novasConfs = Object.assign({}, db.conferencias || {});
       confs.forEach(cf => {
-        if (cf.data) novasConfs[cf.data] = cf;
+        if (cf.data) novasConfs[cf.data] = Object.assign({}, cf, { rascunho: false });
       });
       db.conferencias = novasConfs;
     }
@@ -1197,8 +1197,8 @@ function render() {
       ['Venda líquida (vendas − saídas)', vendaLiq, vendaLiq >= 0 ? 'ok' : 'bad', false]
     ].map(x => `<div><div class=lab>${x[0]}</div><div class="big ${x[2]}">${x[3] && x[1] > 0 ? '− ' : ''}${brl(x[1])}</div></div>`).join('')}</div></div>
     <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
-    <div class=card><h3>Conferência</h3><label>Pix na conta (obrigatório, mínimo 0)</label><input id=cpix type=number min=0 step=.01 placeholder="Ex.: 0,00" value="${db.conferencias[data] ? db.conferencias[data].pix_informado : ''}"><label>Cartão na máquina (obrigatório, mínimo 0)</label><input id=ccart type=number min=0 step=.01 placeholder="Ex.: 0,00" value="${db.conferencias[data] ? db.conferencias[data].cartao_informado : ''}">
-    <label>Dinheiro contado (obrigatório, mínimo 0)</label><input id=cdin type=number min=0 step=.01 placeholder="Ex.: 0,00" value="${db.conferencias[data] ? db.conferencias[data].dinheiro_contado : ''}"><label>Abertura de caixa</label><input id=cabe type=number step=.01 value=${db.aberturas[data] || 0} onchange="salvarAberturaManual(this)"><p id=msgAbertura style="font-weight:900"></p>
+    const _confDia = Object.assign({}, db.conferencias[data] || {}, (db.rascunhosConf && db.rascunhosConf[chaveConfLoja(data)]) || {});
+    <div class=card><h3>Conferência</h3><label>Pix na conta (obrigatório, mínimo 0)</label><input id=cpix type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].pix_informado !== undefined ? db.conferencias[data].pix_informado : ''}" onchange="salvarRascunhoConferencia()"><label>Cartão na máquina (obrigatório, mínimo 0)</label><input id=ccart type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].cartao_informado !== undefined ? db.conferencias[data].cartao_informado : ''}" onchange="salvarRascunhoConferencia()"><label>Dinheiro contado (obrigatório, mínimo 0)</label><input id=cdin type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].dinheiro_contado !== undefined ? db.conferencias[data].dinheiro_contado : ''}" onchange="salvarRascunhoConferencia()"><label>Abertura de caixa</label><input id=cabe type=number step=.01 autocomplete="off" value=${db.aberturas[data] || 0} onchange="salvarAberturaManual(this)"><p id=msgAbertura style="font-weight:900"></p>
     <h3>Contar o dinheiro</h3><div class=pay style="grid-template-columns:1fr 1fr"><button id=btnAbe onclick="modoContagem='abertura';contagemMexeu=false;montarContagem()">Abertura do caixa</button><button id=btnFec onclick="modoContagem='fechamento';contagemMexeu=false;montarContagem()">Fechamento do caixa</button></div><div id=contagem></div><p>Total contado: <b class=big id=totalContado>R$ 0,00</b></p>
     <button class="btn btn-blue" onclick="conferir()">Conferir caixa</button><p id=conf></p></div>
     <div class=card><h3>Suprimentos / Complementos do dia</h3>${sups.length ? sups.map(x => `<div class=item-row><span>${esc(x.desc || 'Complemento de caixa')} — <b class=ok>+ ${brl(x.valor)}</b></span>${botoesAdmin('suprimentos', db.suprimentos.indexOf(x))}</div>`).join('') : 'Nenhum suprimento lançado neste dia.'}</div>
@@ -1290,7 +1290,7 @@ function render() {
     const pendCount = db.filaEnvio ? db.filaEnvio.length : 0;
     h = `<div class=card><h2>Conta do caixa</h2>${sessaoCaixa
       ? `<p class=ok>✓ Logado no banco de dados (${esc(meuPapel || 'autenticado')})</p><p style="font-size:13px;color:#555">Renovação automática de sessão ativa • Sincronização automática a cada 15s${pendCount ? ` • <b>${pendCount} registro(s) aguardando envio</b>` : ''}</p><button type=button class="btn btn-blue" style="margin-bottom:10px" onclick="sincronizarSupa(false)">🔄 Sincronizar agora</button><button type=button class="btn btn-red" onclick="sairCaixa()">Sair</button>`
-      : `<label>E-mail</label><input id=emailCaixa type=email placeholder="jmracoess@gmail.com"><label>Senha</label><div style="display:flex;gap:8px"><input id=senhaCaixa type=password style="flex:1"><button type=button onclick="verSenha(this)" style="border-radius:12px;padding:0 14px;font-weight:900">👁 Mostrar</button></div><button type=button class="btn btn-blue" onclick="entrarCaixa()">Entrar</button><p id=msgLogin style="font-weight:900"></p><p>Administrador: Joel e Jacqueline. Colaborador: só tela de venda e gastos.</p>`}</div>`;
+      : `<form onsubmit="event.preventDefault();entrarCaixa()"><label>E-mail</label><input id=emailCaixa type=email autocomplete="username" placeholder="jmracoess@gmail.com"><label>Senha</label><div style="display:flex;gap:8px"><input id=senhaCaixa type=password autocomplete="current-password" style="flex:1"><button type=button onclick="verSenha(this)" style="border-radius:12px;padding:0 14px;font-weight:900">👁 Mostrar</button></div><button type=submit class="btn btn-blue">Entrar</button></form><p id=msgLogin style="font-weight:900"></p><p>Administrador: Joel e Jacqueline. Colaborador: só tela de venda e gastos.</p>`}</div>`;
   }
   if (tab === 'manual') {
     h = `<div class=card><h2>Manual do caixa</h2>
@@ -1939,6 +1939,36 @@ async function apagarProduto(i) {
   render();
 }
 
+function chaveConfLoja(dt) {
+  return (lojaAtual || LOJA_PADRAO) + '|' + dt;
+}
+
+function salvarRascunhoConferencia() {
+  const cpix = document.getElementById('cpix');
+  const ccart = document.getElementById('ccart');
+  const cdin = document.getElementById('cdin');
+  const rawPix = cpix ? String(cpix.value).trim() : '';
+  const rawCart = ccart ? String(ccart.value).trim() : '';
+  const rawDin = cdin ? String(cdin.value).trim() : '';
+
+  const atual = db.conferencias[data] || { data, loja: lojaAtual, pix_esperado: 0, cartao_esperado: 0, dinheiro_esperado: 0, diferenca_total: 0 };
+  if (rawPix !== '') atual.pix_informado = Math.max(0, parseValorBR(rawPix));
+  if (rawCart !== '') atual.cartao_informado = Math.max(0, parseValorBR(rawCart));
+  if (rawDin !== '') atual.dinheiro_contado = Math.max(0, parseValorBR(rawDin));
+  atual.loja = lojaAtual;
+  atual.data = data;
+  atual.rascunho = true;
+  db.conferencias[data] = atual;
+
+  db.rascunhosConf = db.rascunhosConf || {};
+  db.rascunhosConf[chaveConfLoja(data)] = {
+    pix_informado: rawPix !== '' ? Math.max(0, parseValorBR(rawPix)) : '',
+    cartao_informado: rawCart !== '' ? Math.max(0, parseValorBR(rawCart)) : '',
+    dinheiro_contado: rawDin !== '' ? Math.max(0, parseValorBR(rawDin)) : ''
+  };
+  save();
+}
+
 function conferir() {
   if (!exigirOnlineLogado('conf')) return;
   const cpix = document.getElementById('cpix');
@@ -2010,9 +2040,11 @@ function conferir() {
     cartao_informado: valCart,
     dinheiro_esperado: esp,
     dinheiro_contado: valDin,
-    diferenca_total: difTot
+    diferenca_total: difTot,
+    rascunho: false
   };
   db.conferencias[data] = confObj;
+  if (db.rascunhosConf) delete db.rascunhosConf[chaveConfLoja(data)];
   save();
   gravarConferenciaSupa(confObj);
 
