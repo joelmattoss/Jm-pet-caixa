@@ -73,6 +73,31 @@ button,input{touch-action:manipulation}
 .rank-row:last-child{border-bottom:0}
 .input-sm{padding:7px 9px!important;margin:0!important;font-size:14px!important;min-height:36px!important;width:90px!important}
 .sel-sm{padding:7px 9px!important;margin:0!important;font-size:13px!important;min-height:36px!important;width:auto!important;max-width:160px}
+
+/* === V19: Layout Dashboard, Acessibilidade e Estados Visuais === */
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
+.app-shell{display:grid;grid-template-columns:1fr;min-height:calc(100vh - 120px)}
+@media(min-width:1024px){
+  .app-shell{grid-template-columns:240px 1fr;align-items:start}
+  .app-shell.sidebar-collapsed{grid-template-columns:72px 1fr}
+  nav#nav{position:sticky;top:12px;flex-direction:column;border-radius:16px;padding:10px;margin:14px 0 14px 14px;box-shadow:0 4px 18px #0001;max-height:calc(100vh - 36px)}
+  nav#nav button{flex:0 0 auto;text-align:left;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:8px}
+  .app-shell.sidebar-collapsed nav#nav button{justify-content:center;padding:12px 8px}
+  .app-shell.sidebar-collapsed .nav-label{display:none}
+  main#app{max-width:none;width:100%;margin:0;padding:14px 18px 28px}
+}
+.btn-toggle-side{background:#222;color:#fff;border:1px solid #ff7a00;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:800;cursor:pointer;margin-left:6px}
+.toast-msg{font-weight:900;padding:8px 12px;border-radius:10px;margin:6px 0}
+.toast-ok{background:#e8f5e9;color:#0a8a3a!important;border:1px solid #a5d6a7}
+.toast-err{background:#ffe3e3;color:#c62828!important;border:1px solid #ef9a9a}
+.toast-info{background:#e3f2fd;color:#1565c0!important;border:1px solid #90caf9}
+.kpi-card{background:#fffdf9;border:1px solid #f0e2d4;border-radius:14px;padding:12px}
+.kpi-card .big{font-size:22px;margin-top:4px;font-variant-numeric:tabular-nums}
+.status-chip-ok{background:#e8f5e9;color:#2e7d32;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800}
+.status-chip-warn{background:#fff3e0;color:#ef6c00;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800}
+.table-wrap{overflow-x:auto;border-radius:12px;border:1px solid #eee}
+.manual-sec{border-left:4px solid var(--brand);padding:8px 12px;margin:10px 0;background:#fffdf9;border-radius:0 10px 10px 0}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 </head>
@@ -84,8 +109,10 @@ button,input{touch-action:manipulation}
   <div id="statusSync">Modo offline (localStorage)</div>
   <div id="lojaBar" class="loja-bar"></div>
 </header>
-<nav id="nav"></nav>
-<main id="app"></main>
+<div id="appShell" class="app-shell">
+  <nav id="nav" aria-label="Navegação principal"></nav>
+  <main id="app" tabindex="-1"></main>
+</div>
 
 <div id="modalRetificar" class="modal-bg" onclick="if(event.target===this)fecharModalRetificar()">
   <div class="modal-box">
@@ -696,6 +723,59 @@ function gerarPdfTodosPedidos() {
   abrirJanelaPdfPedidos(entries, `Todos os Pedidos — ${lojaAtual} (${mesRank})`);
 }
 
+async function sincronizarEstoqueBanco() {
+  if (!ehAdmin()) return;
+  if (!exigirOnlineLogado('msgForn')) return;
+  const msg = document.getElementById('msgForn');
+  const rk = calcularRankingsMes(mesRank);
+  const universo = [...rk.racoes, ...rk.topProdutos.filter(p => !rk.racoes.some(r => semAcento(r.nome) === semAcento(p.nome)))];
+  let atualizados = 0;
+  let ignorados = 0;
+  if (msg) { msg.textContent = 'Enviando estoque e metas para o banco...'; msg.style.color = '#1565c0'; }
+  for (let i = 0; i < universo.length; i++) {
+    const it = universo[i];
+    const prod = (db.produtos || []).find(p => semAcento(p.nome) === semAcento(it.nome));
+    if (!prod || !prod.id) { ignorados++; continue; }
+    const est = getEstoqueAtual(it.nome);
+    const meta = getMetaEstoque(it.nome);
+    const forn = detectarFornecedor(it.nome);
+    try {
+      const r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prod.id), {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ estoque: est, meta_estoque: meta, fornecedor: forn })
+      });
+      if (r.ok) atualizados++;
+      else ignorados++;
+    } catch (_e) {
+      ignorados++;
+    }
+  }
+  if (msg) {
+    msg.textContent = `✓ Sincronizado: ${atualizados} produto(s) no banco` + (ignorados ? ` (${ignorados} sem vínculo/coluna opcional — mantidos local).` : '.');
+    msg.style.color = '#0a8a3a';
+  }
+}
+
+function exportarResumoCsv() {
+  const meses = {};
+  db.vendas.forEach(v => {
+    const m = (v.data || '').slice(0, 7);
+    if (!m) return;
+    meses[m] = meses[m] || { t: 0, pix: 0, cartao: 0, dinheiro: 0 };
+    meses[m].t += +v.valor || 0;
+    if (meses[m][v.pag] !== undefined) meses[m][v.pag] += +v.valor || 0;
+  });
+  const linhas = ['Mes;Total;Pix;Cartao;Dinheiro'];
+  Object.entries(meses).sort().forEach(([m, x]) => {
+    linhas.push(`${m};${x.t.toFixed(2)};${x.pix.toFixed(2)};${x.cartao.toFixed(2)};${x.dinheiro.toFixed(2)}`);
+  });
+  const a = document.createElement('a');
+  a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(linhas.join('\n'));
+  a.download = 'resumo-caixa-' + lojaAtual.replace(/\s+/g, '-') + '-' + hojeLocal() + '.csv';
+  a.click();
+}
+
 function ehRacaoGranelCodigo(cod) {
   const s = String(cod || '').trim();
   if (!/^20000000\d{2}$/.test(s)) return false;
@@ -1037,7 +1117,7 @@ async function carregarPapel() {
 function renderSeletorLoja() {
   const bar = document.getElementById('lojaBar');
   if (!bar) return;
-  const rtBadge = `<span class="rt-badge" style="color:${rtConectado ? '#81c784' : '#ffd54f'}">${rtConectado ? '⚡ Tempo Real' : '🔄 Sync 15s'}</span>`;
+  const rtBadge = `<span class="rt-badge" style="color:${rtConectado ? '#81c784' : '#ffd54f'}">${rtConectado ? '⚡ Tempo Real' : '🔄 Sync 15s'}</span><button type="button" class="btn-toggle-side" onclick="toggleSidebar()" title="Recolher ou expandir menu lateral">☰ Menu</button>`;
   if (!ehAdmin()) {
     bar.innerHTML = `<span style="font-size:13px;color:#ffb74d;font-weight:800">🏪 ${esc(lojaAtual)}</span>${rtBadge}`;
     return;
@@ -1699,9 +1779,24 @@ function salvarAberturaManual(el) {
   }
 }
 
+const tabIcons = {
+  painel: '📊', venda: '🛒', gastos: '💸', sangrias: '🏧',
+  resumo: '📅', pedidos: '📦', relatorio: '📋', produtos: '🏷️',
+  manual: '📖', conta: '👤'
+};
+
+function toggleSidebar() {
+  const shell = document.getElementById('appShell');
+  if (!shell) return;
+  shell.classList.toggle('sidebar-collapsed');
+  try { localStorage.setItem('caixa-side-collapsed', shell.classList.contains('sidebar-collapsed') ? '1' : '0'); } catch (_e) {}
+}
+
 function nav() {
   const vis = meuPapel === 'colaborador' ? tabs.filter(t => ['venda', 'gastos', 'manual', 'conta'].includes(t[0])) : tabs;
-  document.getElementById('nav').innerHTML = vis.map(t => `<button class="${tab === t[0] ? 'on' : ''}" onclick="tab='${t[0]}';render();if(sessaoCaixa)sincronizarSupa(true)">${t[1]}</button>`).join('');
+  const navEl = document.getElementById('nav');
+  if (!navEl) return;
+  navEl.innerHTML = vis.map(t => `<button type="button" class="${tab === t[0] ? 'on' : ''}" aria-current="${tab === t[0] ? 'page' : 'false'}" onclick="tab='${t[0]}';render();if(sessaoCaixa)sincronizarSupa(true)"><span>${tabIcons[t[0]] || '•'}</span><span class="nav-label">${t[1]}</span></button>`).join('');
 }
 
 function renderListaProdutos() {
@@ -1915,8 +2010,11 @@ function render() {
     </div>
 
     <div class=card>
-      <h3>🧮 Estoque, Meta e Classificação de Fornecedor (Reposição)</h3>
-      <p style="font-size:13px;color:#555">Informe o <b>Estoque na prateleira agora</b> e a <b>Meta que quer manter</b> na loja. O pedido sai como <b>Meta − Estoque</b>.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0">🧮 Estoque, Meta e Classificação de Fornecedor (Reposição)</h3>
+        <button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important;padding:8px 12px" onclick="sincronizarEstoqueBanco()">☁️ Atualizar estoque no banco</button>
+      </div>
+      <p style="font-size:13px;color:#555">Informe o <b>Estoque na prateleira agora</b> e a <b>Meta que quer manter</b> na loja. Ex.: tem 5 e quer 10 → pedido sai <b>5 un</b>.</p>
       <div style="overflow-x:auto">
       <table>
         <tr><th>Ração / Produto</th><th>Vendido / Aberto</th><th>Fornecedor</th><th>Estoque agora</th><th>Meta</th><th>Pedir</th></tr>
@@ -1992,7 +2090,7 @@ function render() {
       meses[m].t += +v.valor || 0;
       if (meses[m][v.pag] !== undefined) meses[m][v.pag] += +v.valor || 0;
     });
-    h = `<div class=card><h2>Resumo mensal</h2><button type=button class="btn btn-blue" style="margin-bottom:10px" onclick="sincronizarSupa(false)">🔄 Atualizar do Supabase</button><table><tr><th>Mês</th><th>Total</th><th>Pix</th><th>Cartão</th><th>Dinheiro</th></tr>${Object.entries(meses).sort().map(([m, x]) => `<tr><td>${m}</td><td>${brl(x.t)}</td><td>${brl(x.pix)}</td><td>${brl(x.cartao)}</td><td>${brl(x.dinheiro)}</td></tr>`).join('')}</table></div>`;
+    h = `<div class=card><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0">Resumo mensal</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important;padding:8px 12px" onclick="sincronizarSupa(false)">🔄 Atualizar</button><button type=button class="btn-mini btn-green" style="background:#0a8a3a;color:#fff!important;padding:8px 12px" onclick="exportarResumoCsv()">📥 Exportar CSV</button></div></div><div class=table-wrap><table><tr><th>Mês</th><th>Total</th><th>Pix</th><th>Cartão</th><th>Dinheiro</th></tr>${Object.entries(meses).sort().map(([m, x]) => `<tr><td>${m}</td><td>${brl(x.t)}</td><td>${brl(x.pix)}</td><td>${brl(x.cartao)}</td><td>${brl(x.dinheiro)}</td></tr>`).join('')}</table></div></div>`;
   }
   if (tab === 'relatorio') {
     const dias = {};
@@ -3134,6 +3232,7 @@ function totalizar() {
   }
 }
 
+try { if (localStorage.getItem('caixa-side-collapsed') === '1') document.getElementById('appShell').classList.add('sidebar-collapsed'); } catch (_e) {}
 render();
 new MutationObserver(() => colorirDinheiro()).observe(document.body, { childList: true, subtree: true });
 
