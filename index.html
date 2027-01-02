@@ -98,6 +98,12 @@ button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
 .status-chip-warn{background:#fff3e0;color:#ef6c00;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800}
 .table-wrap{overflow-x:auto;border-radius:12px;border:1px solid #eee}
 .manual-sec{border-left:4px solid var(--brand);padding:8px 12px;margin:10px 0;background:#fffdf9;border-radius:0 10px 10px 0}
+.spell-err{border-color:#d61f1f!important;background:#fff5f5!important;box-shadow:0 0 0 2px rgba(214,31,31,.18)}
+.spell-hint{font-size:12px;color:#c62828;font-weight:700;margin:-6px 0 8px}
+.busca-dropdown{border:1px solid #ddd;border-radius:12px;background:#fff;max-height:220px;overflow-y:auto;margin:-6px 0 10px;box-shadow:0 6px 18px rgba(0,0,0,.1)}
+.busca-dropdown button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid #f2f2f2;background:#fff;cursor:pointer;font-size:14px}
+.busca-dropdown button:hover{background:#fff1e6}
+.busca-dropdown button:last-child{border-bottom:0}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 </head>
@@ -2228,34 +2234,37 @@ function render() {
 
     <div class=card>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <h3 style="margin:0">🧮 Estoque, Meta e Pedidos do Banco (${universoItens.length} itens)</h3>
-        <button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important;padding:8px 12px" onclick="sincronizarEstoqueBanco()">☁️ Atualizar todos no banco</button>
+        <h3 style="margin:0">🧮 Pesquisa no Banco, Estoque e Pedidos por Fornecedor</h3>
+        <button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important;padding:8px 12px" onclick="sincronizarEstoqueBanco()">☁️ Atualizar estoque no banco</button>
       </div>
-      <p style="font-size:13px;color:#555">Se informar <b>só Estoque agora</b> (Meta = 0), apenas atualiza o estoque no banco e <b>não entra em pedido</b>. Se informar <b>Meta &gt; Estoque</b>, entra em <b>Pedido</b>.</p>
+      <p style="font-size:13px;color:#555">Digite <b>P</b>, <b>PE</b> ou <b>PER</b> para buscar direto no banco. Se informar <b>só Estoque agora</b> (Meta = 0), atualiza o estoque e <b>não entra em pedido</b>. Se informar <b>Meta &gt; Estoque</b>, entra em <b>Pedido</b>.</p>
       <p id=msgEstBanco style="font-weight:900;margin:4px 0 8px"></p>
 
-      <input id=buscaEstoqueBanco type=text autocomplete="off" placeholder="🔍 Buscar qualquer produto ou ração no banco (nome ou código)..." value="${esc(filtroEstoqueCatalogo)}" oninput="filtroEstoqueCatalogo=this.value;render()">
-
-      <div style="background:#fffdf9;border:1px solid #f0e2d4;border-radius:12px;padding:10px;margin-bottom:10px">
-        <div style="font-weight:800;margin-bottom:6px">➕ Adicionar item à lista de pedido por fornecedor</div>
-        <div class=grid style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+      <div style="background:#fffdf9;border:1px solid #f0e2d4;border-radius:12px;padding:12px;margin-bottom:12px">
+        <div style="font-weight:800;margin-bottom:6px">➕ Adicionar produto/ração (pesquisa direta no banco)</div>
+        <div class=grid style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
           <div><label>Fornecedor</label><select id=addPedForn>${todosNomesForn.map(fn => `<option value="${esc(fn)}">${esc(fn)}</option>`).join('')}</select></div>
-          <div><label>Produto / Ração (banco)</label><input id=addPedNome list=plistPedidos autocomplete="off" placeholder="Busque nome ou código"><datalist id=plistPedidos>${(db.produtos || []).map(p => `<option value="${esc(p.nome)}">`).join('')}</datalist></div>
+          <div>
+            <label>Produto / Ração (banco)</label>
+            <input id=addPedNome type=text autocomplete="off" spellcheck="true" lang="pt-BR" placeholder="Digite P, PE, PER ou nome..." oninput="buscarProdutoPedidoBanco(this.value)" onfocus="buscarProdutoPedidoBanco(this.value)">
+            <div id=addPedResultados></div>
+          </div>
           <div><label>Estoque agora</label><input id=addPedEst type=number min=0 value=0></div>
           <div><label>Meta (opcional)</label><input id=addPedMeta type=number min=0 value=0></div>
         </div>
-        <button type=button class="btn btn-blue" onclick="adicionarItemPedidoFornecedor()">+ Adicionar ao pedido do fornecedor</button>
+        <button type=button class="btn btn-blue" onclick="adicionarItemPedidoFornecedor()">+ Adicionar à lista (estoque / pedido)</button>
         <p id=msgAddPed style="font-weight:900;margin:6px 0 0"></p>
       </div>
 
-      <div style="overflow-x:auto">
-      <table>
-        <tr><th>Produto / Ração</th><th>Vendido / Aberto</th><th>Fornecedor</th><th>Estoque agora</th><th>Meta</th><th>Pedido</th><th>Ação</th></tr>
-        ${(() => {
-          const q = semAcento(filtroEstoqueCatalogo);
-          const filtrados = universoItens.filter(it => !q || semAcento(it.nome).includes(q) || semAcento(it.codigo || '').includes(q));
-          if (!filtrados.length) return '<tr><td colspan="7">Nenhum produto encontrado no banco para esse filtro.</td></tr>';
-          return filtrados.slice(0, 120).map(it => {
+      ${(() => {
+        const avulsos = (db.pedidosAvulsos || []).filter(a => (!a.mes || a.mes === mesRank) && (!a.loja || a.loja === lojaAtual));
+        const comMetaOuAvulso = universoItens.filter(it => it.avulsoId || getMetaEstoque(it.nome) > 0 || getEstoqueAtual(it.nome) > 0 || it.qtd > 0);
+        const listaExibir = comMetaOuAvulso.length ? comMetaOuAvulso : avulsos;
+        if (!listaExibir.length) return '<p style="color:#666">Nenhum item adicionado ainda. Use o campo de pesquisa acima para adicionar por fornecedor.</p>';
+        return `<div style="overflow-x:auto">
+        <table>
+          <tr><th>Produto / Ração</th><th>Fornecedor</th><th>Estoque agora</th><th>Meta</th><th>Destino</th><th>Ação</th></tr>
+          ${listaExibir.slice(0, 80).map(it => {
             const est = getEstoqueAtual(it.nome);
             const meta = getMetaEstoque(it.nome);
             const pedir = meta > 0 ? Math.max(0, meta - est) : 0;
@@ -2264,22 +2273,19 @@ function render() {
             const seloBanco = vinculo && vinculo.id ? ' <small class="ok">(banco)</small>' : ' <small style="color:#888">(local)</small>';
             const btnRem = it.avulsoId ? `<button type=button class="btn-mini btn-del" onclick="removerItemPedidoAvulso('${it.avulsoId}')">✕</button>` : '';
             const nomeSafe = String(it.nome).replace(/'/g, '');
-            const statusPed = meta <= 0
-              ? '<span style="color:#666">Só estoque</span>'
-              : (pedir > 0 ? `<b class="bad">${pedir} un</b>` : '<b class="ok">✓ OK</b>');
+            const destinoTxt = meta <= 0 ? '<span style="color:#666">Só estoque</span>' : (pedir > 0 ? `<b class="bad">Pedido: ${pedir} un</b>` : '<b class="ok">✓ OK</b>');
             return `<tr>
-              <td>${esc(it.nome)}${it.codigo ? ' <small style="color:#666">(' + esc(it.codigo) + ')</small>' : ''}${seloBanco} ${btnRem}</td>
-              <td><b>${it.qtd}</b>${it.sacosAbertos ? ` <small>(${it.sacosAbertos} aberto)</small>` : ''}</td>
+              <td>${esc(it.nome)}${seloBanco} ${btnRem}</td>
               <td><select class="sel-sm" onchange="definirFornecedorProduto('${nomeSafe}', this.value)">${todosNomesForn.map(fn => `<option value="${esc(fn)}" ${fornAtual === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
               <td><input class="input-sm" type=number min=0 value="${est}" onchange="setEstoqueAtual('${nomeSafe}', this.value);render()"></td>
               <td><input class="input-sm" type=number min=0 value="${meta}" onchange="setMetaEstoque('${nomeSafe}', this.value);render()"></td>
-              <td>${statusPed}</td>
+              <td>${destinoTxt}</td>
               <td><button type=button class="btn-mini btn-edit" onclick="atualizarEstoqueItemBanco('${nomeSafe}')">💾 Salvar</button></td>
             </tr>`;
-          }).join('');
-        })()}
-      </table>
-      </div>
+          }).join('')}
+        </table>
+        </div>`;
+      })()}
     </div>
 
     <div class=card>
@@ -3480,6 +3486,126 @@ function totalizar() {
 
 try { if (localStorage.getItem('caixa-side-collapsed') === '1') document.getElementById('appShell').classList.add('sidebar-collapsed'); } catch (_e) {}
 render();
+function checarOrtografiaCampo(el) {
+  if (!el || el.type === 'password' || el.type === 'number' || el.type === 'date' || el.type === 'month') return;
+  el.setAttribute('spellcheck', 'true');
+  el.setAttribute('lang', 'pt-BR');
+  const val = String(el.value || '').trim();
+  const hintId = 'spell_' + (el.id || el.name || '');
+  let hintEl = hintId !== 'spell_' ? document.getElementById(hintId) : null;
+  if (!val) {
+    el.classList.remove('spell-err');
+    if (hintEl) hintEl.textContent = '';
+    return;
+  }
+  const tokens = val.split(/[^A-Za-zÀ-ÿ0-9]+/).filter(Boolean);
+  const suspeitos = tokens.filter(tok => {
+    if (/^\d+$/.test(tok) || tok.length <= 2) return false;
+    const low = semAcento(tok);
+    if (/(.)\1\1/.test(low)) return true;
+    const temVogal = /[aeiou]/.test(low);
+    const consoantesSeguidas = (low.match(/[bcdfghjklmnpqrstvwxyz]{4,}/g) || []).length;
+    return (!temVogal && low.length >= 3) || consoantesSeguidas > 0;
+  });
+  if (suspeitos.length) {
+    el.classList.add('spell-err');
+    if (!hintEl && el.parentElement) {
+      hintEl = document.createElement('div');
+      hintEl.id = hintId;
+      hintEl.className = 'spell-hint';
+      el.insertAdjacentElement('afterend', hintEl);
+    }
+    if (hintEl) hintEl.textContent = '⚠️ Revise a escrita: ' + suspeitos.join(', ');
+  } else {
+    el.classList.remove('spell-err');
+    if (hintEl) hintEl.textContent = '';
+  }
+}
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) {
+    checarOrtografiaCampo(t);
+  }
+});
+
+let _buscaPedTimer = null;
+async function buscarProdutoPedidoBanco(termo) {
+  const box = document.getElementById('addPedResultados');
+  const t = String(termo || '').trim();
+  if (!box) return;
+  if (!t) { box.innerHTML = ''; return; }
+  const qNorm = semAcento(t);
+
+  // Busca local imediata por prefixo (ex.: P, PE, PER) e contém
+  const locais = (db.produtos || []).filter(p => {
+    const n = semAcento(p.nome || '');
+    const c = semAcento(p.codigo || '');
+    return n.startsWith(qNorm) || n.includes(qNorm) || (c && c.includes(qNorm));
+  });
+  locais.sort((a, b) => {
+    const aPre = semAcento(a.nome).startsWith(qNorm) ? 0 : 1;
+    const bPre = semAcento(b.nome).startsWith(qNorm) ? 0 : 1;
+    return aPre - bPre || String(a.nome).localeCompare(String(b.nome));
+  });
+
+  function renderLista(lista) {
+    if (!lista.length) {
+      box.innerHTML = `<div class="busca-dropdown"><div style="padding:10px 12px;font-size:13px;color:#c62828"><b>Não encontrado no banco:</b> "${esc(t)}". Você ainda pode adicionar na lista ou cadastrar em Produtos.</div></div>`;
+      return;
+    }
+    box.innerHTML = `<div class="busca-dropdown">${lista.slice(0, 15).map(p => {
+      const nomeEsc = String(p.nome || '').replace(/'/g, '');
+      return `<button type=button onclick="selecionarProdutoPedidoBanco('${nomeEsc}', ${Number(p.estoqueBanco ?? getEstoqueAtual(p.nome) ?? 0)})"><b>${esc(p.nome)}</b>${p.codigo ? ' <small style="color:#666">(' + esc(p.codigo) + ')</small>' : ''} <small class="ok">• Estoque banco: ${p.estoqueBanco ?? getEstoqueAtual(p.nome)}</small></button>`;
+    }).join('')}</div>`;
+  }
+
+  renderLista(locais);
+
+  // Busca direta no Supabase com debounce para pegar itens que não estão no cache local
+  clearTimeout(_buscaPedTimer);
+  if (sessaoCaixa && sessaoCaixa.access_token && navigator.onLine) {
+    _buscaPedTimer = setTimeout(async () => {
+      try {
+        const filtro = /^\d{8,}$/.test(t)
+          ? 'codigo_barras=eq.' + encodeURIComponent(t)
+          : 'nome=ilike.' + encodeURIComponent(t + '%');
+        let r = await supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque&limit=20&' + filtro, { method: 'GET' });
+        let rem = r.ok ? await r.json() : [];
+        if ((!Array.isArray(rem) || !rem.length) && !/^\d{8,}$/.test(t)) {
+          r = await supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,estoque&limit=20&nome=ilike.*' + encodeURIComponent(t) + '*', { method: 'GET' });
+          rem = r.ok ? await r.json() : [];
+        }
+        if (Array.isArray(rem) && rem.length) {
+          const mesclados = new Map();
+          locais.forEach(p => mesclados.set(semAcento(p.nome), p));
+          rem.forEach(p => {
+            const k = semAcento(p.nome);
+            if (!mesclados.has(k)) {
+              mesclados.set(k, { id: p.id, nome: p.nome, codigo: p.codigo_barras || '', preco: +p.preco_venda || 0, estoqueBanco: p.estoque });
+            }
+          });
+          renderLista(Array.from(mesclados.values()));
+        }
+      } catch (_e) {}
+    }, 180);
+  }
+}
+
+function selecionarProdutoPedidoBanco(nome, estBanco) {
+  const inp = document.getElementById('addPedNome');
+  const estInp = document.getElementById('addPedEst');
+  const box = document.getElementById('addPedResultados');
+  if (inp) {
+    inp.value = nome;
+    checarOrtografiaCampo(inp);
+  }
+  if (estInp && (estBanco !== undefined && estBanco !== null)) {
+    estInp.value = Math.max(0, Number(estBanco) || 0);
+  }
+  if (box) box.innerHTML = '';
+}
+
 new MutationObserver(() => colorirDinheiro()).observe(document.body, { childList: true, subtree: true });
 
 renderSaudacao();
