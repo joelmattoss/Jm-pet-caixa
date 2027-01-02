@@ -229,6 +229,26 @@ function ehAdmin() {
   return meuPapel !== 'colaborador';
 }
 
+function estaOnlineELogado() {
+  return Boolean(navigator.onLine && sessaoCaixa && sessaoCaixa.access_token);
+}
+
+function exigirOnlineLogado(msgId) {
+  if (estaOnlineELogado()) return true;
+  const texto = !navigator.onLine
+    ? 'Bloqueado! Sem internet. Conecte-se para registrar movimentações no caixa.'
+    : 'Bloqueado! Modo offline (não logado). Entre na aba Conta antes de vender ou movimentar o caixa.';
+  const el = document.getElementById(msgId || 'msgAcao');
+  if (el) {
+    el.textContent = texto;
+    el.style.color = '#d61f1f';
+    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } else {
+    alert(texto);
+  }
+  return false;
+}
+
 function setStatusSync(texto, cor) {
   const el = document.getElementById('statusSync');
   if (el) {
@@ -1123,7 +1143,7 @@ function salvarAberturaManual(el) {
   }
   db.aberturas[data] = novoVal;
   save();
-  gravarLancamentoSupa({ client_id: 'abertura_' + data, tipo: 'abertura', data, descricao: 'Abertura de caixa', valor: novoVal });
+  gravarLancamentoSupa({ client_id: 'abertura_' + lojaAtual + '_' + data, tipo: 'abertura', data, descricao: 'Abertura de caixa', valor: novoVal });
   render();
   const m = document.getElementById('msgAbertura');
   if (m) {
@@ -1671,6 +1691,7 @@ function mostrarCarrinho() {
 }
 
 function adicionarCarrinho() {
+  if (!exigirOnlineLogado('msgVenda')) return;
   const it = itemAtual();
   const m = document.getElementById('msgVenda');
   if (!it.produto || it.qtd <= 0 || it.preco <= 0) {
@@ -1696,6 +1717,7 @@ function adicionarCarrinho() {
 }
 
 function vender() {
+  if (!exigirOnlineLogado('msgVenda')) return;
   const itens = [...carrinho];
   const it = itemAtual();
   if (it.produto && it.qtd > 0 && it.preco > 0) itens.push(it);
@@ -1736,6 +1758,7 @@ function vender() {
 }
 
 function lancar(k) {
+  if (!exigirOnlineLogado(k === 'sangrias' ? 'msgSangria' : 'msgGasto')) return;
   const descEl = document.getElementById('desc');
   const valEl = document.getElementById('val');
   const detEl = document.getElementById('det');
@@ -1793,6 +1816,7 @@ function lancar(k) {
 }
 
 function suprimento() {
+  if (!exigirOnlineLogado('msgSuprimento')) return;
   const c = document.getElementById('valorSuprimento');
   const d = document.getElementById('descSuprimento');
   const m = document.getElementById('msgSuprimento');
@@ -1818,6 +1842,7 @@ function suprimento() {
 }
 
 function boleto() {
+  if (!exigirOnlineLogado('msgBoleto')) return;
   const campo = document.getElementById('valorBoleto');
   const msg = document.getElementById('msgBoleto');
   const valor = parseValorBR(campo ? campo.value : '');
@@ -1915,6 +1940,7 @@ async function apagarProduto(i) {
 }
 
 function conferir() {
+  if (!exigirOnlineLogado('conf')) return;
   const cpix = document.getElementById('cpix');
   const ccart = document.getElementById('ccart');
   const cdin = document.getElementById('cdin');
@@ -1972,7 +1998,7 @@ function conferir() {
   const chave = amanha.getFullYear() + '-' + String(amanha.getMonth() + 1).padStart(2, '0') + '-' + String(amanha.getDate()).padStart(2, '0');
   db.aberturas[chave] = valDin;
   save();
-  gravarLancamentoSupa({ client_id: 'abertura_' + chave, tipo: 'abertura', data: chave, descricao: 'Abertura automática do dia anterior', valor: valDin });
+  gravarLancamentoSupa({ client_id: 'abertura_' + lojaAtual + '_' + chave, tipo: 'abertura', data: chave, descricao: 'Abertura automática do dia anterior', valor: valDin });
 
   const difTot = (valPix - pix) + (valCart - cart) + (valDin - esp);
   const confObj = {
@@ -2038,7 +2064,7 @@ function totalizar() {
       if (t > 0) db.contagens[chave] = Object.assign({}, contagem);
       else delete db.contagens[chave];
       save();
-      gravarLancamentoSupa({ client_id: 'abertura_' + data, tipo: 'abertura', data, descricao: 'Abertura de caixa', valor: t });
+      gravarLancamentoSupa({ client_id: 'abertura_' + lojaAtual + '_' + data, tipo: 'abertura', data, descricao: 'Abertura de caixa', valor: t });
       salvarContagemSupa(data, modoContagem, contagem, t);
       return;
     }
