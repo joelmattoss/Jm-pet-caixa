@@ -16,6 +16,7 @@ input,select{width:100%;padding:13px;border:1px solid #ddd;border-radius:12px;ma
 .btn-blue{background:#1565c0!important;color:#fff!important}
 .btn-green{background:#0a8a3a!important;color:#fff!important}
 .btn-gray{background:#666!important;color:#fff!important}
+.btn-amber{background:#ef6c00!important;color:#fff!important}
 .btn-mini{border:0;border-radius:8px;padding:5px 9px;font-weight:800;font-size:13px;cursor:pointer;margin-left:4px}
 .btn-edit{background:#e3f2fd;color:#1565c0!important}
 .btn-del{background:#ffe3e3;color:#c62828!important}
@@ -34,13 +35,21 @@ button,input{touch-action:manipulation}
 .modal-box{background:#fff;border-radius:18px;padding:20px;max-width:480px;width:100%;box-shadow:0 12px 32px rgba(0,0,0,.28);border-top:6px solid #1565c0}
 .item-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #f0f0f0;flex-wrap:wrap}
 .item-row:last-child{border-bottom:0}
+.undo-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff3e0;border:2px solid #ff9800;border-radius:14px;padding:10px 14px;margin:8px 0;flex-wrap:wrap}
+.loja-bar{margin-top:8px;display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap}
+.loja-bar select{width:auto;min-width:190px;padding:6px 12px;margin:0;border-radius:999px;border:2px solid #ff7a00;background:#1e1e1e;color:#fff;font-weight:800;font-size:14px}
+.rt-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;margin-left:6px;background:#222;color:#ffd54f;border:1px solid #444}
+.aud-item{font-size:13px;padding:6px 0;border-bottom:1px solid #eee}
+.aud-item:last-child{border-bottom:0}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 </head>
 <body>
 <header>
   <img src="data:image/jpeg;base64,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" alt="JM Pet" style="width:92px;height:92px;object-fit:cover;border-radius:50%;border:3px solid #ff7a00">
   <div style="font-weight:900;margin-top:6px">Fechamento de Caixa</div>
   <div id="statusSync">Modo offline (localStorage)</div>
+  <div id="lojaBar" class="loja-bar"></div>
 </header>
 <nav id="nav"></nav>
 <main id="app"></main>
@@ -61,6 +70,24 @@ button,input{touch-action:manipulation}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
       <button type="button" class="btn btn-gray" onclick="fecharModalRetificar()">Cancelar</button>
       <button type="button" class="btn btn-blue" onclick="salvarRetificacao()">Salvar ajuste</button>
+    </div>
+  </div>
+</div>
+
+<div id="modalProduto" class="modal-bg" onclick="if(event.target===this)fecharModalProduto()">
+  <div class="modal-box">
+    <h3 style="margin-top:0">Atualizar produto / preço</h3>
+    <p id="modalProdInfo" style="font-size:13px;color:#555;margin-top:-6px"></p>
+    <label>Nome do produto</label>
+    <input id="modalProdNome" type="text">
+    <label>Código de barras</label>
+    <input id="modalProdCod" type="text">
+    <label>Novo preço (R$)</label>
+    <input id="modalProdPreco" type="text" inputmode="decimal" placeholder="Ex.: 200,00">
+    <p id="msgModalProd" style="font-weight:900;margin:6px 0 12px"></p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <button type="button" class="btn btn-gray" onclick="fecharModalProduto()">Cancelar</button>
+      <button type="button" class="btn btn-blue" onclick="salvarEdicaoProduto()">Atualizar no banco</button>
     </div>
   </div>
 </div>
@@ -95,8 +122,9 @@ function esc(v) {
 
 const DEFAULT_DB = {
   vendas: [], gastos: [], sangrias: [], produtos: [],
-  aberturas: {}, contagens: {}, memoria: {}, suprimentos: [],
-  filaEnvio: []
+  aberturas: {}, contagens: {}, conferencias: {}, memoria: {}, suprimentos: [],
+  filaEnvio: [], historicoUndo: [], auditoria: [],
+  lojas: [{ nome: LOJA_PADRAO, endereco: 'Loja 1 — Remanso, BA', ativa: true }]
 };
 let db;
 try {
@@ -111,14 +139,19 @@ db.sangrias = Array.isArray(db.sangrias) ? db.sangrias : [];
 db.produtos = Array.isArray(db.produtos) ? db.produtos : [];
 db.suprimentos = Array.isArray(db.suprimentos) ? db.suprimentos : [];
 db.filaEnvio = Array.isArray(db.filaEnvio) ? db.filaEnvio : [];
+db.historicoUndo = Array.isArray(db.historicoUndo) ? db.historicoUndo : [];
 db.aberturas = db.aberturas || {};
 db.contagens = db.contagens || {};
+db.conferencias = db.conferencias || {};
 db.memoria = db.memoria || {};
+db.auditoria = Array.isArray(db.auditoria) ? db.auditoria : [];
+db.lojas = (Array.isArray(db.lojas) && db.lojas.length) ? db.lojas : [{ nome: LOJA_PADRAO, endereco: 'Loja 1 — Remanso, BA', ativa: true }];
 
 let tab = 'painel';
 let pay = 'pix';
 let tipoDesc = 'pct';
 let data = hojeLocal();
+let filtroProdutos = '';
 let sessaoCaixa = null;
 try { sessaoCaixa = JSON.parse(localStorage.getItem('caixa-sessao') || 'null'); } catch (_e) { sessaoCaixa = null; }
 let meuPapel = (localStorage.getItem('caixa-papel') || '').trim().toLowerCase();
@@ -133,6 +166,13 @@ let _refreshPromise = null;
 let ultimoHashRemoto = '';
 let renderPendente = false;
 let itemRetificando = null;
+let prodEditandoIdx = null;
+let lojaAtual = localStorage.getItem('caixa-loja') || LOJA_PADRAO;
+let minhaLojaFixa = localStorage.getItem('caixa-loja-fixa') || '';
+let supaRtClient = null;
+let supaRtChannel = null;
+let rtConectado = false;
+let fechamentoBloqueadoPendente = null;
 
 const notas = [
   [200, 'Notas de 200'], [100, 'Notas de 100'], [50, 'Notas de 50'], [20, 'Notas de 20'],
@@ -168,6 +208,92 @@ function mostrarMsgAcao(texto, cor) {
     el.textContent = texto;
     el.style.color = cor || '#d61f1f';
     el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function registrarUndo(acao) {
+  if (!ehAdmin()) return;
+  db.historicoUndo = Array.isArray(db.historicoUndo) ? db.historicoUndo : [];
+  db.historicoUndo.push(Object.assign({ ts: Date.now() }, acao));
+  if (db.historicoUndo.length > 15) db.historicoUndo = db.historicoUndo.slice(-15);
+  save();
+}
+
+function barraUndoHtml() {
+  if (!ehAdmin() || !db.historicoUndo || !db.historicoUndo.length) return '';
+  const ult = db.historicoUndo[db.historicoUndo.length - 1];
+  return `<div class="undo-bar"><span style="font-size:14px"><b>Última alteração:</b> ${esc(ult.resumo)}</span><button type="button" class="btn-mini btn-amber" onclick="desfazerUltimaAlteracao()">↩️ Desfazer</button></div>`;
+}
+
+async function desfazerUltimaAlteracao() {
+  if (!ehAdmin() || !db.historicoUndo || !db.historicoUndo.length) return;
+  const ult = db.historicoUndo[db.historicoUndo.length - 1];
+
+  if (ult.tipo === 'retificar_lanc') {
+    const arr = db[ult.k];
+    const idx = arr ? arr.findIndex(x => x.client_id === ult.antes.client_id) : -1;
+    if (idx < 0) {
+      db.historicoUndo.pop();
+      save();
+      render();
+      mostrarMsgAcao('O lançamento original não foi encontrado para desfazer.', '#d61f1f');
+      return;
+    }
+    const atual = arr[idx];
+    const saldoAtualDia = saldoCaixaData(atual.data);
+    let saldoProj = saldoAtualDia;
+    if (ult.k === 'suprimentos' || (ult.k === 'vendas' && atual.pag === 'dinheiro')) {
+      saldoProj = saldoAtualDia - (+atual.valor || 0) + (+ult.antes.valor || 0);
+    } else if (ult.k === 'gastos' || ult.k === 'sangrias') {
+      saldoProj = saldoAtualDia + (+atual.valor || 0) - (+ult.antes.valor || 0);
+    }
+    if (saldoProj < -0.001) {
+      mostrarMsgAcao(`Bloqueado! Desfazer esta retificação deixaria o caixa de ${atual.data} negativo (${brl(saldoProj)}).`, '#d61f1f');
+      return;
+    }
+    arr[idx] = structuredCloneSafe(ult.antes);
+    db.historicoUndo.pop();
+    save();
+    gravarLancamentoSupa(ult.payloadAntes);
+    render();
+    mostrarMsgAcao('↩️ Retificação desfeita — valor anterior restaurado.', '#0a8a3a');
+    return;
+  }
+
+  if (ult.tipo === 'excluir_lanc') {
+    const antes = structuredCloneSafe(ult.antes);
+    if (ult.k === 'gastos' || ult.k === 'sangrias') {
+      const saldoProj = saldoCaixaData(antes.data) - (+antes.valor || 0);
+      if (saldoProj < -0.001) {
+        mostrarMsgAcao(`Bloqueado! Restaurar esta saída (${brl(antes.valor)}) deixaria o caixa de ${antes.data} negativo (${brl(saldoProj)}).`, '#d61f1f');
+        return;
+      }
+    }
+    db[ult.k].push(antes);
+    db.historicoUndo.pop();
+    save();
+    gravarLancamentoSupa(ult.payloadAntes);
+    render();
+    mostrarMsgAcao('↩️ Exclusão desfeita — lançamento restaurado no banco.', '#0a8a3a');
+    return;
+  }
+
+  if (ult.tipo === 'editar_prod') {
+    const idx = db.produtos.findIndex(p => (ult.antes.id && p.id === ult.antes.id) || p.nome === ult.depoisNome);
+    if (idx >= 0) {
+      db.produtos[idx] = structuredCloneSafe(ult.antes);
+    }
+    db.historicoUndo.pop();
+    save();
+    if (ult.antes.id && sessaoCaixa) {
+      await atualizarProdutoSupa(ult.antes.id, {
+        nome: ult.antes.nome,
+        codigo_barras: ult.antes.codigo || '',
+        preco_venda: +ult.antes.preco || 0
+      });
+    }
+    render();
+    mostrarMsgAcao(`↩️ Preço/produto revertido para ${esc(ult.antes.nome)} (${brl(ult.antes.preco)}).`, '#0a8a3a');
   }
 }
 
@@ -285,15 +411,93 @@ async function supaLogin(email, senha) {
 async function carregarPapel() {
   if (!sessaoCaixa || !sessaoCaixa.access_token) return;
   try {
-    const r = await supaFetch('/rest/v1/perfis?select=papel&limit=1', { method: 'GET' });
+    const r = await supaFetch('/rest/v1/perfis?select=papel,loja_nome&limit=1', { method: 'GET' });
     if (r.ok) {
       const j = await r.json();
-      if (Array.isArray(j) && j[0] && j[0].papel) {
-        meuPapel = String(j[0].papel).trim().toLowerCase();
-        localStorage.setItem('caixa-papel', meuPapel);
+      if (Array.isArray(j) && j[0]) {
+        if (j[0].papel) {
+          meuPapel = String(j[0].papel).trim().toLowerCase();
+          localStorage.setItem('caixa-papel', meuPapel);
+        }
+        if (j[0].loja_nome) {
+          minhaLojaFixa = String(j[0].loja_nome).trim();
+          localStorage.setItem('caixa-loja-fixa', minhaLojaFixa);
+          if (!ehAdmin()) {
+            lojaAtual = minhaLojaFixa;
+            localStorage.setItem('caixa-loja', lojaAtual);
+          }
+        }
       }
     }
   } catch (_e) {}
+}
+
+function renderSeletorLoja() {
+  const bar = document.getElementById('lojaBar');
+  if (!bar) return;
+  const rtBadge = `<span class="rt-badge" style="color:${rtConectado ? '#81c784' : '#ffd54f'}">${rtConectado ? '⚡ Tempo Real' : '🔄 Sync 15s'}</span>`;
+  if (!ehAdmin()) {
+    bar.innerHTML = `<span style="font-size:13px;color:#ffb74d;font-weight:800">🏪 ${esc(lojaAtual)}</span>${rtBadge}`;
+    return;
+  }
+  const opcoes = db.lojas.filter(l => l.ativa !== false).map(l => {
+    const label = l.endereco ? `${l.nome} — ${l.endereco}` : l.nome;
+    return `<option value="${esc(l.nome)}" ${lojaAtual === l.nome ? 'selected' : ''}>🏪 ${esc(label)}</option>`;
+  }).join('');
+  bar.innerHTML = `<select onchange="mudarLoja(this.value)">${opcoes}</select>${rtBadge}`;
+}
+
+function mudarLoja(novaLoja) {
+  if (!ehAdmin() || !novaLoja) return;
+  lojaAtual = novaLoja;
+  localStorage.setItem('caixa-loja', lojaAtual);
+  render();
+  if (sessaoCaixa) sincronizarSupa(false);
+}
+
+function iniciarRealtime() {
+  if (!sessaoCaixa || !sessaoCaixa.access_token || !window.supabase) return;
+  try {
+    if (supaRtChannel && supaRtClient) {
+      supaRtClient.removeChannel(supaRtChannel);
+      supaRtChannel = null;
+    }
+    supaRtClient = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: 'Bearer ' + sessaoCaixa.access_token } }
+    });
+    supaRtClient.realtime.setAuth(sessaoCaixa.access_token);
+    let _rtDebounce = null;
+    const dispararSync = () => {
+      clearTimeout(_rtDebounce);
+      _rtDebounce = setTimeout(() => {
+        if (sessaoCaixa && navigator.onLine) sincronizarSupa(true);
+      }, 350);
+    };
+    supaRtChannel = supaRtClient
+      .channel('jm-pet-caixa-rt')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caixa_lancamentos' }, dispararSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caixa_contagens' }, dispararSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caixa_conferencias' }, dispararSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'produtos' }, dispararSync)
+      .subscribe(status => {
+        rtConectado = (status === 'SUBSCRIBED');
+        renderSeletorLoja();
+      });
+  } catch (_e) {
+    rtConectado = false;
+  }
+}
+
+function pararRealtime() {
+  try {
+    if (supaRtChannel && supaRtClient) {
+      supaRtClient.removeChannel(supaRtChannel);
+    }
+  } catch (_e) {}
+  supaRtChannel = null;
+  rtConectado = false;
+  renderSeletorLoja();
 }
 
 async function buscarProdutoSupa(termo) {
@@ -308,6 +512,25 @@ async function buscarProdutoSupa(termo) {
   } catch (_e) { return []; }
 }
 
+async function atualizarProdutoSupa(prodId, dados) {
+  if (!prodId || !sessaoCaixa || !sessaoCaixa.access_token) return { ok: false, msg: 'Não logado no banco.' };
+  try {
+    const r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prodId), {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(dados)
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      return { ok: false, msg: e.message || ('Erro HTTP ' + r.status) };
+    }
+    setStatusSync('Produto atualizado no Supabase • ' + horaAgora(), '#81c784');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, msg: e.message };
+  }
+}
+
 function enfileirarEnvio(opItem) {
   db.filaEnvio = Array.isArray(db.filaEnvio) ? db.filaEnvio : [];
   if (opItem.op === 'upsert_lanc' && opItem.payload && opItem.payload.client_id) {
@@ -316,6 +539,8 @@ function enfileirarEnvio(opItem) {
     db.filaEnvio = db.filaEnvio.filter(x => !((x.op === 'upsert_lanc' && x.payload && x.payload.client_id === opItem.client_id) || (x.op === 'delete_lanc' && x.client_id === opItem.client_id)));
   } else if (opItem.op === 'upsert_cont' && opItem.payload) {
     db.filaEnvio = db.filaEnvio.filter(x => !(x.op === 'upsert_cont' && x.payload && x.payload.dados === opItem.payload.dados && x.payload.Momento === opItem.payload.Momento));
+  } else if (opItem.op === 'upsert_conf' && opItem.payload) {
+    db.filaEnvio = db.filaEnvio.filter(x => !(x.op === 'upsert_conf' && x.payload && x.payload.data === opItem.payload.data && x.payload.loja === opItem.payload.loja));
   }
   db.filaEnvio.push(Object.assign({ qid: uid('q'), ts: Date.now() }, opItem));
   save();
@@ -345,7 +570,32 @@ async function enviarItemFila(item) {
     return { ok: true };
   }
   if (item.op === 'upsert_cont') {
+    // Proteção anti-regressão: antes de subir fechamento, verifica se outro aparelho já salvou total maior
+    if (item.payload && String(item.payload.Momento).toLowerCase() === 'fechamento' && !item.forcar) {
+      try {
+        const chk = await supaFetch('/rest/v1/caixa_contagens?select=Total&dados=eq.' + encodeURIComponent(item.payload.dados) + '&Momento=eq.fechamento&loja=eq.' + encodeURIComponent(item.payload.loja || lojaAtual) + '&limit=1', { method: 'GET' });
+        if (chk.ok) {
+          const arr = await chk.json();
+          const totalRemoto = (Array.isArray(arr) && arr[0]) ? Number(arr[0].Total || 0) : 0;
+          if (totalRemoto > 0 && Number(item.payload.Total || 0) < totalRemoto) {
+            return { ok: false, status: 409, msg: 'Bloqueado: outro aparelho já registrou fechamento maior (' + brl(totalRemoto) + '). Sincronize antes.' };
+          }
+        }
+      } catch (_e) {}
+    }
     const r = await supaFetch('/rest/v1/caixa_contagens?on_conflict=dados,Momento,loja', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(item.payload)
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      return { ok: false, status: r.status, msg: e.message || ('HTTP ' + r.status) };
+    }
+    return { ok: true };
+  }
+  if (item.op === 'upsert_conf') {
+    const r = await supaFetch('/rest/v1/caixa_conferencias?on_conflict=data,loja', {
       method: 'POST',
       headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify(item.payload)
@@ -359,6 +609,20 @@ async function enviarItemFila(item) {
   return { ok: true };
 }
 
+function prioridadeFila(item) {
+  if (item.op === 'upsert_lanc' && item.payload) {
+    const t = item.payload.tipo;
+    if (t === 'abertura') return 1;
+    if (t === 'suprimento') return 2;
+    if (t === 'venda') return 3;
+    return 4; // gasto, sangria, boleto por último
+  }
+  if (item.op === 'delete_lanc') return 5;
+  if (item.op === 'upsert_cont') return 6;
+  if (item.op === 'upsert_conf') return 7;
+  return 9;
+}
+
 async function processarFilaEnvio() {
   if (!sessaoCaixa || !sessaoCaixa.access_token) return false;
   if (!db.filaEnvio || !db.filaEnvio.length) return true;
@@ -366,6 +630,7 @@ async function processarFilaEnvio() {
   processandoFila = true;
   let tudoOk = true;
   try {
+    db.filaEnvio.sort((a, b) => prioridadeFila(a) - prioridadeFila(b) || (a.ts || 0) - (b.ts || 0));
     const restantes = [];
     for (let i = 0; i < db.filaEnvio.length; i++) {
       const item = db.filaEnvio[i];
@@ -375,6 +640,15 @@ async function processarFilaEnvio() {
           tudoOk = false;
           if (res.status === 403 && !ehAdmin()) {
             setStatusSync('Ação não permitida pelo servidor (RLS)', '#ff8a80');
+          } else if (res.status === 409) {
+            setStatusSync(res.msg, '#ff8a80');
+            if (item.op === 'upsert_cont' && ehAdmin()) {
+              fechamentoBloqueadoPendente = item.payload;
+              const el = document.getElementById('msgAcao');
+              if (el) {
+                el.innerHTML = `<span class="bad">${esc(res.msg)}</span> <button type="button" class="btn-mini btn-amber" onclick="forcarCorrecaoFechamento()">⚠️ Forçar correção (Admin)</button>`;
+              }
+            }
           } else {
             restantes.push(item);
             setStatusSync('Pendente (' + restantes.length + '): ' + res.msg, '#ff8a80');
@@ -409,7 +683,7 @@ async function gravarLancamentoSupa(l) {
     preco: l.preco ?? 0,
     valor: +l.valor || 0,
     pagamento: l.pagamento || null,
-    loja: LOJA_PADRAO
+    loja: lojaAtual
   };
   enfileirarEnvio({ op: 'upsert_lanc', payload });
   if (!sessaoCaixa || !sessaoCaixa.access_token) {
@@ -433,13 +707,36 @@ async function excluirLancamentoSupa(clientId) {
   return ok;
 }
 
+async function forcarCorrecaoFechamento() {
+  if (!ehAdmin() || !fechamentoBloqueadoPendente) return;
+  if (!confirm('Confirma reduzir o valor do fechamento no banco de dados (sobrescrevendo o valor maior anterior)?')) return;
+  enfileirarEnvio({ op: 'upsert_cont', payload: fechamentoBloqueadoPendente, forcar: true });
+  fechamentoBloqueadoPendente = null;
+  const ok = await processarFilaEnvio();
+  if (ok) {
+    mostrarMsgAcao('✓ Fechamento corrigido no banco de dados.', '#0a8a3a');
+    sincronizarSupa(true);
+  }
+}
+
+async function gravarConferenciaSupa(payload) {
+  enfileirarEnvio({ op: 'upsert_conf', payload });
+  if (!sessaoCaixa || !sessaoCaixa.access_token) {
+    setStatusSync('Offline — conferência na fila (' + db.filaEnvio.length + ')', '#ffcc80');
+    return false;
+  }
+  const ok = await processarFilaEnvio();
+  if (ok) sincronizarSupa(true);
+  return ok;
+}
+
 async function salvarContagemSupa(dt, momento, contObj, totalVal) {
   const payload = {
     dados: dt,
     Momento: momento,
     contagem: contObj || {},
     Total: Number(totalVal || 0),
-    loja: LOJA_PADRAO
+    loja: lojaAtual
   };
   enfileirarEnvio({ op: 'upsert_cont', payload });
   if (!sessaoCaixa || !sessaoCaixa.access_token) {
@@ -450,8 +747,9 @@ async function salvarContagemSupa(dt, momento, contObj, totalVal) {
 }
 
 function usuarioDigitando() {
-  const modal = document.getElementById('modalRetificar');
-  if (modal && modal.classList.contains('open')) return true;
+  const modal1 = document.getElementById('modalRetificar');
+  const modal2 = document.getElementById('modalProduto');
+  if ((modal1 && modal1.classList.contains('open')) || (modal2 && modal2.classList.contains('open'))) return true;
   const ae = document.activeElement;
   if (ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) return true;
   if (tab === 'venda' && carrinho.length > 0) return true;
@@ -510,10 +808,14 @@ async function sincronizarSupa(silencioso) {
   try {
     await processarFilaEnvio();
 
-    const [rProd, rLanc, rCont] = await Promise.all([
+    const lojaFiltro = '&loja=eq.' + encodeURIComponent(lojaAtual);
+    const [rProd, rLanc, rCont, rConf, rAud, rLojas] = await Promise.all([
       supaFetch('/rest/v1/produtos?select=id,nome,codigo_barras,preco_venda,ativo&order=nome.asc&limit=1000', { method: 'GET' }),
-      supaFetch('/rest/v1/caixa_lancamentos?select=*&order=data.asc,id.asc&limit=2000', { method: 'GET' }),
-      supaFetch('/rest/v1/caixa_contagens?select=*&limit=1000', { method: 'GET' })
+      supaFetch('/rest/v1/caixa_lancamentos?select=*&order=data.asc,id.asc&limit=2000' + lojaFiltro, { method: 'GET' }),
+      supaFetch('/rest/v1/caixa_contagens?select=*&limit=1000' + lojaFiltro, { method: 'GET' }),
+      supaFetch('/rest/v1/caixa_conferencias?select=*&limit=500' + lojaFiltro, { method: 'GET' }).catch(() => ({ ok: false })),
+      ehAdmin() ? supaFetch('/rest/v1/caixa_auditoria?select=*&order=id.desc&limit=30' + lojaFiltro, { method: 'GET' }).catch(() => ({ ok: false })) : Promise.resolve({ ok: false }),
+      supaFetch('/rest/v1/lojas?select=nome,endereco,ativa&order=nome.asc', { method: 'GET' }).catch(() => ({ ok: false }))
     ]);
 
     if (!rLanc.ok) {
@@ -525,18 +827,43 @@ async function sincronizarSupa(silencioso) {
     const prods = rProd.ok ? await rProd.json() : null;
     const rows = await rLanc.json();
     const crows = rCont.ok ? await rCont.json() : null;
+    const confs = rConf && rConf.ok ? await rConf.json() : null;
+    const auds = rAud && rAud.ok ? await rAud.json() : null;
+    const lojasRem = rLojas && rLojas.ok ? await rLojas.json() : null;
 
-    const novoHash = JSON.stringify({ p: prods ? prods.length : 0, l: rows, c: crows, f: db.filaEnvio.length });
+    if (Array.isArray(lojasRem) && lojasRem.length) {
+      db.lojas = lojasRem;
+      if (!db.lojas.some(l => l.nome === lojaAtual)) {
+        lojaAtual = db.lojas[0].nome;
+        localStorage.setItem('caixa-loja', lojaAtual);
+      }
+      renderSeletorLoja();
+    }
+
+    if (Array.isArray(confs)) {
+      const novasConfs = {};
+      confs.forEach(cf => {
+        if (cf.data) novasConfs[cf.data] = cf;
+      });
+      db.conferencias = novasConfs;
+    }
+
+    if (Array.isArray(auds)) {
+      db.auditoria = auds;
+    }
+
+    const novoHash = JSON.stringify({ p: prods, l: rows, c: crows, cf: confs, a: auds, lj: lojaAtual, f: db.filaEnvio.length });
 
     if (Array.isArray(prods)) {
       db.produtos = prods.map(p => ({ id: p.id, nome: p.nome, codigo: p.codigo_barras || '', preco: +p.preco_venda || 0 }));
     }
 
     if (Array.isArray(rows)) {
-      db.vendas = rows.filter(x => x.tipo === 'venda').map(x => ({
+      const vendasRemotas = rows.filter(x => x.tipo === 'venda').map(x => ({
         client_id: x.client_id || ('sid_' + x.id), data: x.data, produto: x.produto || x.descricao || 'Venda',
         qtd: +(x.quantidade || 1), preco: +(x.preco || x.valor || 0), valor: +(x.valor || 0), pag: x.pagamento || 'dinheiro'
       }));
+      db.vendas = vendasRemotas;
 
       db.gastos = rows.filter(x => x.tipo === 'gasto').map(x => ({
         client_id: x.client_id || ('sid_' + x.id), data: x.data, desc: x.descricao || x.produto || 'Gasto',
@@ -645,6 +972,18 @@ function nav() {
   document.getElementById('nav').innerHTML = vis.map(t => `<button class="${tab === t[0] ? 'on' : ''}" onclick="tab='${t[0]}';render();if(sessaoCaixa)sincronizarSupa(true)">${t[1]}</button>`).join('');
 }
 
+function renderListaProdutos() {
+  const container = document.getElementById('listaProdutosWrap');
+  if (!container) return;
+  const q = (filtroProdutos || '').trim().toLowerCase();
+  const filtrados = db.produtos
+    .map((p, idx) => ({ p, idx }))
+    .filter(({ p }) => !q || (p.nome || '').toLowerCase().includes(q) || (p.codigo || '').toLowerCase().includes(q));
+  container.innerHTML = filtrados.length
+    ? filtrados.map(({ p, idx }) => `<div class=item-row><span>${esc(p.nome)}${p.codigo ? ' <small style="color:#666">(' + esc(p.codigo) + ')</small>' : ''} — <b>${brl(p.preco)}</b></span>${ehAdmin() ? `<span><button type=button class="btn-mini btn-edit" onclick="abrirModalProduto(${idx})">✏️ Preço/Editar</button><button type=button class="btn-mini btn-del" onclick="apagarProduto(${idx})">🗑 Apagar</button></span>` : ''}</div>`).join('')
+    : 'Nenhum produto encontrado.';
+}
+
 function render() {
   nav();
   let h = '';
@@ -660,7 +999,7 @@ function render() {
     const gas = sum(db.gastos, x => x.data === data);
     const caixaAgora = saldoCaixaData(data);
     const vendaLiq = tot - san - gas;
-    h = `<div class=card><label>Data</label><input type=date value=${data} onchange="data=this.value;render();sincronizarSupa(false)">
+    h = barraUndoHtml() + `<div class=card><label>Data</label><input type=date value=${data} onchange="data=this.value;render();sincronizarSupa(false)">
     <div class=grid>${[
       ['Venda bruta', tot, 'ok', false],
       ['Pix', pix, 'ok', false],
@@ -673,8 +1012,8 @@ function render() {
       ['Venda líquida (vendas − saídas)', vendaLiq, vendaLiq >= 0 ? 'ok' : 'bad', false]
     ].map(x => `<div><div class=lab>${x[0]}</div><div class="big ${x[2]}">${x[3] && x[1] > 0 ? '− ' : ''}${brl(x[1])}</div></div>`).join('')}</div></div>
     <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
-    <div class=card><h3>Conferência</h3><label>Pix na conta</label><input id=cpix type=number step=.01><label>Cartão na máquina</label><input id=ccart type=number step=.01>
-    <label>Dinheiro contado</label><input id=cdin type=number step=.01><label>Abertura de caixa</label><input id=cabe type=number step=.01 value=${db.aberturas[data] || 0} onchange="salvarAberturaManual(this)"><p id=msgAbertura style="font-weight:900"></p>
+    <div class=card><h3>Conferência</h3><label>Pix na conta (obrigatório, mínimo 0)</label><input id=cpix type=number min=0 step=.01 placeholder="Ex.: 0,00" value="${db.conferencias[data] ? db.conferencias[data].pix_informado : ''}"><label>Cartão na máquina (obrigatório, mínimo 0)</label><input id=ccart type=number min=0 step=.01 placeholder="Ex.: 0,00" value="${db.conferencias[data] ? db.conferencias[data].cartao_informado : ''}">
+    <label>Dinheiro contado (obrigatório, mínimo 0)</label><input id=cdin type=number min=0 step=.01 placeholder="Ex.: 0,00" value="${db.conferencias[data] ? db.conferencias[data].dinheiro_contado : ''}"><label>Abertura de caixa</label><input id=cabe type=number step=.01 value=${db.aberturas[data] || 0} onchange="salvarAberturaManual(this)"><p id=msgAbertura style="font-weight:900"></p>
     <h3>Contar o dinheiro</h3><div class=pay style="grid-template-columns:1fr 1fr"><button id=btnAbe onclick="modoContagem='abertura';contagemMexeu=false;montarContagem()">Abertura do caixa</button><button id=btnFec onclick="modoContagem='fechamento';contagemMexeu=false;montarContagem()">Fechamento do caixa</button></div><div id=contagem></div><p>Total contado: <b class=big id=totalContado>R$ 0,00</b></p>
     <button class="btn btn-blue" onclick="conferir()">Conferir caixa</button><p id=conf></p></div>
     <div class=card><h3>Suprimentos / Complementos do dia</h3>${sups.length ? sups.map(x => `<div class=item-row><span>${esc(x.desc || 'Complemento de caixa')} — <b class=ok>+ ${brl(x.valor)}</b></span>${botoesAdmin('suprimentos', db.suprimentos.indexOf(x))}</div>`).join('') : 'Nenhum suprimento lançado neste dia.'}</div>
@@ -694,14 +1033,14 @@ function render() {
   }
   if (tab === 'gastos') {
     const caixa = saldoCaixa();
-    h = `<div class=card><h2>Novo gasto</h2><p>Dinheiro em caixa agora: <b id=saldoCaixaLive class=big>${brl(caixa)}</b></p><label>Com o que foi gasto?</label><input id=desc list=mem-desc placeholder="Ex.: sacolas, ração, conserto..."><datalist id=mem-desc></datalist><label>Descrição detalhada</label><input id=det list=mem-det placeholder="Descreva o gasto"><datalist id=mem-det></datalist><label>Valor</label><input id=val type=number step=.01>
+    h = barraUndoHtml() + `<div class=card><h2>Novo gasto</h2><p>Dinheiro em caixa agora: <b id=saldoCaixaLive class=big>${brl(caixa)}</b></p><label>Com o que foi gasto?</label><input id=desc list=mem-desc placeholder="Ex.: sacolas, ração, conserto..."><datalist id=mem-desc></datalist><label>Descrição detalhada</label><input id=det list=mem-det placeholder="Descreva o gasto"><datalist id=mem-det></datalist><label>Valor</label><input id=val type=number step=.01>
     <button class="btn btn-red" onclick="lancar('gastos')">Lançar gasto</button><p id=msgGasto style="font-weight:900"></p></div>
     <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
     <div class=card><h3>Últimos gastos</h3>${db.gastos.slice(-20).reverse().map(x => `<div class=item-row><span>${x.data} — ${esc(x.desc)}${x.det ? ' (' + esc(x.det) + ')' : ''} <b>${brl(x.valor)}</b></span>${botoesAdmin('gastos', db.gastos.indexOf(x))}</div>`).join('') || 'Nada lançado.'}</div>`;
   }
   if (tab === 'sangrias') {
     const caixa = saldoCaixa();
-    h = `<div class=card><h2>Nova sangria</h2><p>Dinheiro em caixa agora: <b id=saldoCaixaLive class=big>${brl(caixa)}</b></p><label>Motivo</label><input id=desc list=mem-sangria><datalist id=mem-sangria></datalist><label>Valor retirado</label><input id=val type=number step=.01>
+    h = barraUndoHtml() + `<div class=card><h2>Nova sangria</h2><p>Dinheiro em caixa agora: <b id=saldoCaixaLive class=big>${brl(caixa)}</b></p><label>Motivo</label><input id=desc list=mem-sangria><datalist id=mem-sangria></datalist><label>Valor retirado</label><input id=val type=number step=.01>
     <button class="btn btn-red" onclick="lancar('sangrias')">Fazer sangria</button><p id=msgSangria style="font-weight:900"></p><br><br>
     <label>Complemento de caixa (colocar dinheiro)</label><input id=valorSuprimento type=text inputmode=decimal placeholder="Ex.: 100,00">
     <label>Motivo do complemento (opcional)</label><input id=descSuprimento type=text placeholder="Ex.: Troco, reforço de caixa...">
@@ -753,7 +1092,14 @@ function render() {
       const liq = x.sobra - x.falta;
       return `<p><b>${m}</b><br>Faltou no mês: <span class=bad>${brl(x.falta)}</span><br>Sobrou no mês: <span class=ok>${brl(x.sobra)}</span><br>Abatendo um do outro: <b class="${liq >= 0 ? 'ok' : 'bad'}">${liq >= 0 ? 'Sobrou ' : 'Faltou '}${brl(Math.abs(liq))}</b></p>`;
     }).join('') || 'Nenhum fechamento contado ainda.'}
-    <h3>Dia a dia</h3>${Object.entries(dias).sort().map(([d, dif]) => `<p>${d.split('-').reverse().join('/')} — <span class="${Math.abs(dif) < 0.01 ? 'ok' : dif > 0 ? 'ok' : 'bad'}">${Math.abs(dif) < 0.01 ? '✓ bateu' : dif > 0 ? 'sobrou ' + brl(dif) : 'faltou ' + brl(-dif)}</span></p>`).join('')}</div>`;
+    <h3>Dia a dia (Dinheiro)</h3>${Object.entries(dias).sort().map(([d, dif]) => `<p>${d.split('-').reverse().join('/')} — <span class="${Math.abs(dif) < 0.01 ? 'ok' : dif > 0 ? 'ok' : 'bad'}">${Math.abs(dif) < 0.01 ? '✓ bateu' : dif > 0 ? 'sobrou ' + brl(dif) : 'faltou ' + brl(-dif)}</span></p>`).join('')}
+    <h3>Conferências salvas (Pix, Cartão e Dinheiro)</h3>${Object.values(db.conferencias).length ? Object.values(db.conferencias).sort((a, b) => String(b.data).localeCompare(String(a.data))).slice(0, 15).map(cf => {
+      const dp = (+cf.pix_informado || 0) - (+cf.pix_esperado || 0);
+      const dc = (+cf.cartao_informado || 0) - (+cf.cartao_esperado || 0);
+      const dd = (+cf.dinheiro_contado || 0) - (+cf.dinheiro_esperado || 0);
+      return `<div class="aud-item"><b>${String(cf.data).split('-').reverse().join('/')}</b> (${esc(cf.loja || lojaAtual)})<br>Pix: ${brl(cf.pix_informado)} (${Math.abs(dp) < 0.01 ? '✓' : (dp > 0 ? '+' : '') + brl(dp)}) • Cartão: ${brl(cf.cartao_informado)} (${Math.abs(dc) < 0.01 ? '✓' : (dc > 0 ? '+' : '') + brl(dc)}) • Dinheiro: ${brl(cf.dinheiro_contado)} (${Math.abs(dd) < 0.01 ? '✓' : (dd > 0 ? '+' : '') + brl(dd)})</div>`;
+    }).join('') : '<p>Nenhuma conferência completa salva ainda.</p>'}
+    <h3>Auditoria de retificações e exclusões (últimas 30)</h3>${db.auditoria.length ? db.auditoria.map(a => `<div class="aud-item"><b>${esc(a.operacao)}</b> em ${esc(a.data_ref || '')} — ${esc(a.detalhe || '')} (${brl(a.valor_anterior)} → ${brl(a.valor_novo)})</div>`).join('') : '<p>Nenhuma retificação ou exclusão registrada.</p>'}</div>`;
   }
   if (tab === 'conta') {
     const pendCount = db.filaEnvio ? db.filaEnvio.length : 0;
@@ -764,22 +1110,96 @@ function render() {
   if (tab === 'manual') {
     h = `<div class=card><h2>Manual do caixa</h2>
     <h3>1. Abrir o caixa</h3><p>No Painel, toque em <b>Abertura do caixa</b> e conte as cédulas e moedas com os botões + e −. Fica salvo automaticamente no banco de dados.</p>
-    <h3>2. Vender</h3><p>Toque em <b>Vender</b>, escreva o produto, quantidade e preço, escolha Pix, cartão ou dinheiro e aperte <b>Fazer a venda</b>. Cada venda sobe imediatamente para todos os dispositivos e prevalece sempre, a menos que o administrador retifique (✏️) ou exclua (🗑).</p>
-    <h3>3. Gasto</h3><p>Toque em <b>Gastos</b>, escreva com o que foi gasto, descreva e lance o valor. Só passa se houver dinheiro suficiente no caixa.</p>
-    <h3>4. Sangria, suprimento e boleto</h3><p>Toque em <b>Sangrias</b>: o app mostra quanto tem em caixa. Para colocar troco/reforço, use <b>Complemento de caixa</b>. O administrador pode retificar ou excluir qualquer lançamento (desde que não deixe o caixa negativo).</p>
-    <h3>5. Fechar o caixa</h3><p>No Painel, digite o Pix da conta e o cartão da máquina. Toque em <b>Fechamento do caixa</b> e conte o dinheiro. Aperte <b>Conferir caixa</b>: ele diz se bateu, sobrou ou faltou. O contado vira abertura do dia seguinte.</p>
-    <h3>6. Sincronização automática</h3><p>A sessão renova sozinha (sem precisar logar toda hora) e os aparelhos atualizam automaticamente a cada 15 segundos ou ao abrir a tela. Se a internet cair, os lançamentos ficam na fila e sobem sozinhos quando a conexão voltar.</p>
+    <h3>2. Vender</h3><p>Toque em <b>Vender</b>, escreva o produto, quantidade e preço, escolha Pix, cartão ou dinheiro e aperte <b>Fazer a venda</b>. Cada venda sobe imediatamente para todos os dispositivos.</p>
+    <h3>3. Gasto, Sangria, Suprimento e Boleto</h3><p>Saídas acima do dinheiro em caixa são bloqueadas. O administrador pode retificar (✏️), excluir (🗑) ou clicar em <b>↩️ Desfazer</b> para reverter a última alteração.</p>
+    <h3>4. Produtos e Atualização de Preço</h3><p>Na aba <b>Produtos</b>, use a busca para localizar um item, clique em <b>✏️ Preço/Editar</b> para alterar o valor direto no banco de dados (atualiza em todos os aparelhos na hora) ou cadastre novos produtos.</p>
+    <h3>5. Multi-dispositivos</h3><p>Se o colaborador ou administrador sair do celular e abrir no computador, tudo o que foi salvo no banco carrega automaticamente. A última atualização sempre prevalece.</p>
     <h3>Backup</h3><p><button class="btn btn-green" onclick="backup()">Baixar backup dos dados</button></p><p><label>Restaurar um backup baixado</label><input type=file id=arqBackup accept=".json,application/json" onchange="restaurar(this)"></p></div>`;
   }
   if (tab === 'produtos') {
-    h = `<div class=card><h2>Produto</h2><label>Nome</label><input id=pn><label>Código de barras</label><input id=pc><label>Preço</label><input id=pp type=number step=.01>
-    <button class="btn btn-green" onclick="produto()">Salvar produto</button><p id=msgProduto style="font-weight:900"></p></div><div class=card>${db.produtos.map((p, i) => `<div class=item-row><span>${esc(p.nome)} — <b>${brl(p.preco)}</b></span>${ehAdmin() ? `<button type=button class="btn-mini btn-del" onclick="apagarProduto(${i})">🗑 Apagar</button>` : ''}</div>`).join('') || 'Nenhum produto.'}</div>`;
+    h = barraUndoHtml() + `<div class=card><h2>Cadastrar produto</h2><label>Nome</label><input id=pn placeholder="Ex.: Ração Pedigree 15kg"><label>Código de barras</label><input id=pc><label>Preço</label><input id=pp type=number step=.01 placeholder="Ex.: 180.00">
+    <button class="btn btn-green" onclick="produto()">Salvar produto no banco</button><p id=msgProduto style="font-weight:900"></p></div>
+    <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
+    <div class=card><h3>Produtos cadastrados (${db.produtos.length})</h3><input id=buscaProdLista type=text placeholder="🔍 Buscar produto por nome ou código..." value="${esc(filtroProdutos)}" oninput="filtroProdutos=this.value;renderListaProdutos()"><div id=listaProdutosWrap></div></div>`;
   }
   document.getElementById('app').innerHTML = h;
   encherMemoria();
   if (tab === 'painel') montarContagem();
   if (tab === 'venda') mostrarCarrinho();
+  if (tab === 'produtos') renderListaProdutos();
   colorirDinheiro();
+}
+
+function abrirModalProduto(idx) {
+  if (!ehAdmin()) return;
+  const p = db.produtos[idx];
+  if (!p) return;
+  prodEditandoIdx = idx;
+  document.getElementById('modalProdInfo').textContent = `Preço atual: ${brl(p.preco)}`;
+  document.getElementById('modalProdNome').value = p.nome || '';
+  document.getElementById('modalProdCod').value = p.codigo || '';
+  document.getElementById('modalProdPreco').value = Number(p.preco || 0).toFixed(2).replace('.', ',');
+  document.getElementById('msgModalProd').textContent = '';
+  document.getElementById('modalProduto').classList.add('open');
+}
+
+function fecharModalProduto() {
+  prodEditandoIdx = null;
+  document.getElementById('modalProduto').classList.remove('open');
+  if (renderPendente) {
+    renderPendente = false;
+    render();
+  }
+}
+
+async function salvarEdicaoProduto() {
+  if (!ehAdmin() || prodEditandoIdx === null) return;
+  const p = db.produtos[prodEditandoIdx];
+  if (!p) return fecharModalProduto();
+
+  const novoNome = document.getElementById('modalProdNome').value.trim();
+  const novoCod = document.getElementById('modalProdCod').value.trim();
+  const novoPreco = parseValorBR(document.getElementById('modalProdPreco').value);
+  const m = document.getElementById('msgModalProd');
+
+  if (!novoNome || novoPreco <= 0) {
+    m.textContent = 'Preencha o nome e um preço maior que zero.';
+    m.style.color = '#d61f1f';
+    return;
+  }
+
+  const antes = structuredCloneSafe(p);
+
+  if (p.id && sessaoCaixa) {
+    m.textContent = 'Salvando no banco de dados...';
+    m.style.color = '#1565c0';
+    const res = await atualizarProdutoSupa(p.id, {
+      nome: novoNome,
+      codigo_barras: novoCod,
+      preco_venda: novoPreco
+    });
+    if (!res.ok) {
+      m.textContent = '🔴 Erro ao atualizar no banco: ' + res.msg;
+      m.style.color = '#d61f1f';
+      return;
+    }
+  }
+
+  p.nome = novoNome;
+  p.codigo = novoCod;
+  p.preco = novoPreco;
+
+  registrarUndo({
+    tipo: 'editar_prod',
+    antes,
+    depoisNome: novoNome,
+    resumo: `Produto "${novoNome}" alterado de ${brl(antes.preco)} para ${brl(novoPreco)}`
+  });
+
+  save();
+  fecharModalProduto();
+  render();
+  mostrarMsgAcao(`✓ Produto "${novoNome}" atualizado para ${brl(novoPreco)} em todos os aparelhos.`, '#0a8a3a');
 }
 
 function abrirModalRetificar(k, i) {
@@ -813,6 +1233,20 @@ function fecharModalRetificar() {
     renderPendente = false;
     render();
   }
+}
+
+function montarPayloadLanc(k, item) {
+  if (k === 'vendas') {
+    return { client_id: item.client_id, tipo: 'venda', data: item.data, produto: item.produto, quantidade: item.qtd || 1, preco: item.preco, valor: item.valor, pagamento: item.pag };
+  }
+  if (k === 'gastos') {
+    return { client_id: item.client_id, tipo: 'gasto', data: item.data, descricao: item.desc, detalhes: item.det || '', valor: item.valor };
+  }
+  if (k === 'sangrias') {
+    const tipoReal = item.tipo === 'boleto' || /^boleto$/i.test(item.desc || '') ? 'boleto' : 'sangria';
+    return { client_id: item.client_id, tipo: tipoReal, data: item.data, descricao: item.desc, valor: item.valor };
+  }
+  return { client_id: item.client_id, tipo: 'suprimento', data: item.data, descricao: item.desc || 'Complemento de caixa', valor: item.valor };
 }
 
 function salvarRetificacao() {
@@ -849,26 +1283,32 @@ function salvarRetificacao() {
   }
 
   if (!item.client_id) item.client_id = uid(k);
-  item.valor = novoVal;
+  const antes = structuredCloneSafe(item);
+  const payloadAntes = montarPayloadLanc(k, antes);
 
+  item.valor = novoVal;
   if (k === 'vendas') {
     item.produto = novaDesc;
     item.preco = novoVal;
-    gravarLancamentoSupa({ client_id: item.client_id, tipo: 'venda', data: item.data, produto: item.produto, quantidade: item.qtd || 1, preco: item.preco, valor: item.valor, pagamento: item.pag });
   } else if (k === 'gastos') {
     item.desc = novaDesc;
     item.det = novoDet;
-    gravarLancamentoSupa({ client_id: item.client_id, tipo: 'gasto', data: item.data, descricao: item.desc, detalhes: item.det, valor: item.valor });
   } else if (k === 'sangrias') {
     item.desc = novaDesc;
-    const tipoReal = item.tipo === 'boleto' || /^boleto$/i.test(novaDesc) ? 'boleto' : 'sangria';
-    item.tipo = tipoReal;
-    gravarLancamentoSupa({ client_id: item.client_id, tipo: tipoReal, data: item.data, descricao: item.desc, valor: item.valor });
+    item.tipo = item.tipo === 'boleto' || /^boleto$/i.test(novaDesc) ? 'boleto' : 'sangria';
   } else if (k === 'suprimentos') {
     item.desc = novaDesc;
-    gravarLancamentoSupa({ client_id: item.client_id, tipo: 'suprimento', data: item.data, descricao: item.desc, valor: item.valor });
   }
 
+  registrarUndo({
+    tipo: 'retificar_lanc',
+    k,
+    antes,
+    payloadAntes,
+    resumo: `Retificação (${brl(valorAntigo)} → ${brl(novoVal)})`
+  });
+
+  gravarLancamentoSupa(montarPayloadLanc(k, item));
   save();
   fecharModalRetificar();
   render();
@@ -922,6 +1362,16 @@ function excluirItem(k, i) {
   }
 
   if (!confirm(`Excluir este lançamento (${brl(item.valor)})?`)) return;
+  const antes = structuredCloneSafe(item);
+  if (!antes.client_id) antes.client_id = uid(k);
+  registrarUndo({
+    tipo: 'excluir_lanc',
+    k,
+    antes,
+    payloadAntes: montarPayloadLanc(k, antes),
+    resumo: `Exclusão de ${brl(antes.valor)}`
+  });
+
   if (item.client_id) excluirLancamentoSupa(item.client_id);
   db[k].splice(i, 1);
   save();
@@ -1003,6 +1453,7 @@ async function entrarCaixa() {
   try {
     await supaLogin(emailEl.value.trim(), senhaEl.value);
     await carregarPapel();
+    iniciarRealtime();
     await sincronizarSupa(false);
     if (meuPapel === 'colaborador') tab = 'venda';
     render();
@@ -1020,6 +1471,7 @@ function sairCaixa() {
   ultimoHashRemoto = '';
   localStorage.removeItem('caixa-sessao');
   localStorage.removeItem('caixa-papel');
+  pararRealtime();
   setStatusSync('Modo offline (localStorage)', '#ccc');
   render();
 }
@@ -1256,10 +1708,11 @@ async function produto() {
       if (r.ok) {
         const j = await r.json();
         db.produtos.push({ id: j[0] && j[0].id, nome: dados.nome, codigo: dados.codigo_barras, preco: dados.preco_venda });
+        db.produtos.sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
         save();
         render();
         const m = document.getElementById('msgProduto');
-        if (m) { m.textContent = '✅ Salvo no banco de dados'; m.style.color = '#168a2e'; }
+        if (m) { m.textContent = '✅ Produto salvo no banco de dados e sincronizado.'; m.style.color = '#168a2e'; }
         return;
       }
       const e = await r.json().catch(() => ({}));
@@ -1297,6 +1750,39 @@ async function apagarProduto(i) {
 }
 
 function conferir() {
+  const cpix = document.getElementById('cpix');
+  const ccart = document.getElementById('ccart');
+  const cdin = document.getElementById('cdin');
+  const cabe = document.getElementById('cabe');
+  const conf = document.getElementById('conf');
+
+  const rawPix = cpix ? String(cpix.value).trim() : '';
+  const rawCart = ccart ? String(ccart.value).trim() : '';
+  const rawDin = cdin ? String(cdin.value).trim() : '';
+
+  const faltando = [];
+  if (rawPix === '') faltando.push('Pix na conta');
+  if (rawCart === '') faltando.push('Cartão na máquina');
+  if (rawDin === '') faltando.push('Dinheiro contado');
+
+  if (faltando.length) {
+    if (conf) {
+      conf.innerHTML = `<span class="bad">Bloqueado! Preencha todos os campos de conferência antes de conferir: <b>${faltando.join(', ')}</b> (pode colocar 0, mas não pode ficar vazio).</span>`;
+    }
+    return;
+  }
+
+  const valPix = parseValorBR(rawPix);
+  const valCart = parseValorBR(rawCart);
+  const valDin = parseValorBR(rawDin);
+
+  if (valPix < 0 || valCart < 0 || valDin < 0) {
+    if (conf) {
+      conf.innerHTML = '<span class="bad">Bloqueado! Nenhum valor de conferência (Pix, Cartão ou Dinheiro) pode ser inferior a zero.</span>';
+    }
+    return;
+  }
+
   const v = db.vendas.filter(x => x.data === data);
   const pix = sum(v, x => x.pag === 'pix');
   const cart = sum(v, x => x.pag === 'cartao');
@@ -1304,33 +1790,44 @@ function conferir() {
   const san = sum(db.sangrias, x => x.data === data);
   const gas = sum(db.gastos, x => x.data === data);
   const sup = sum(db.suprimentos, x => x.data === data);
-  const cpix = document.getElementById('cpix');
-  const ccart = document.getElementById('ccart');
-  const cdin = document.getElementById('cdin');
-  const cabe = document.getElementById('cabe');
-  const conf = document.getElementById('conf');
+
   const linhas = [];
   function linha(nome, contado, esperado) {
-    if (contado === '' || contado === null) return;
-    const dif = (+contado || 0) - esperado;
-    linhas.push(nome + ': esperado <b>' + brl(esperado) + '</b> — <span class="' + (Math.abs(dif) < 0.01 ? 'ok' : dif > 0 ? 'ok' : 'bad') + '">' + (Math.abs(dif) < 0.01 ? '✓ bateu' : dif > 0 ? '↑ sobra ' + brl(dif) : '↓ falta ' + brl(-dif)) + '</span>');
+    const dif = contado - esperado;
+    linhas.push(nome + ': esperado <b>' + brl(esperado) + '</b> (informado ' + brl(contado) + ') — <span class="' + (Math.abs(dif) < 0.01 ? 'ok' : dif > 0 ? 'ok' : 'bad') + '">' + (Math.abs(dif) < 0.01 ? '✓ bateu' : dif > 0 ? '↑ sobra ' + brl(dif) : '↓ falta ' + brl(-dif)) + '</span>');
   }
-  linha('Pix', cpix ? cpix.value : '', pix);
-  linha('Cartão', ccart ? ccart.value : '', cart);
+
+  linha('Pix', valPix, pix);
+  linha('Cartão', valCart, cart);
   const esp = (+(cabe ? cabe.value : 0) || 0) + din + sup - san - gas;
-  if (!cdin || cdin.value === '') {
-    linhas.push('Dinheiro: conte o dinheiro no fechamento (ou digite o contado) pra conferir. Esperado: <b>' + brl(esp) + '</b>');
-  } else {
-    linha('Dinheiro', cdin.value, esp);
-    const amanha = new Date(data + 'T12:00');
-    amanha.setDate(amanha.getDate() + 1);
-    const chave = amanha.getFullYear() + '-' + String(amanha.getMonth() + 1).padStart(2, '0') + '-' + String(amanha.getDate()).padStart(2, '0');
-    const valAberturaAmanha = +cdin.value || 0;
-    db.aberturas[chave] = valAberturaAmanha;
-    save();
-    gravarLancamentoSupa({ client_id: 'abertura_' + chave, tipo: 'abertura', data: chave, descricao: 'Abertura automática do dia anterior', valor: valAberturaAmanha });
-    linhas.push('Abertura de amanhã (' + chave.split('-').reverse().join('/') + ') registrada: <b>' + brl(valAberturaAmanha) + '</b>.');
-  }
+  linha('Dinheiro', valDin, esp);
+
+  const amanha = new Date(data + 'T12:00');
+  amanha.setDate(amanha.getDate() + 1);
+  const chave = amanha.getFullYear() + '-' + String(amanha.getMonth() + 1).padStart(2, '0') + '-' + String(amanha.getDate()).padStart(2, '0');
+  db.aberturas[chave] = valDin;
+  save();
+  gravarLancamentoSupa({ client_id: 'abertura_' + chave, tipo: 'abertura', data: chave, descricao: 'Abertura automática do dia anterior', valor: valDin });
+
+  const difTot = (valPix - pix) + (valCart - cart) + (valDin - esp);
+  const confObj = {
+    data,
+    loja: lojaAtual,
+    pix_esperado: pix,
+    pix_informado: valPix,
+    cartao_esperado: cart,
+    cartao_informado: valCart,
+    dinheiro_esperado: esp,
+    dinheiro_contado: valDin,
+    diferenca_total: difTot
+  };
+  db.conferencias[data] = confObj;
+  save();
+  gravarConferenciaSupa(confObj);
+
+  linhas.push('Abertura de amanhã (' + chave.split('-').reverse().join('/') + ') registrada: <b>' + brl(valDin) + '</b>.');
+  linhas.push('<span class="ok">✓ Conferência completa (Pix, Cartão e Dinheiro) salva no banco de dados.</span>');
+
   if (conf) conf.innerHTML = linhas.join('<br>');
 }
 
@@ -1391,8 +1888,13 @@ function totalizar() {
 render();
 new MutationObserver(() => colorirDinheiro()).observe(document.body, { childList: true, subtree: true });
 
+renderSeletorLoja();
 if (sessaoCaixa) {
-  renovarSessaoSupa(false).then(() => carregarPapel()).then(() => sincronizarSupa(false));
+  renovarSessaoSupa(false).then(() => carregarPapel()).then(() => {
+    renderSeletorLoja();
+    iniciarRealtime();
+    return sincronizarSupa(false);
+  });
 }
 
 setInterval(() => {
@@ -1410,6 +1912,8 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && sessaoCaixa) {
     renovarSessaoSupa(false).then(() => sincronizarSupa(true));
+  } else if (document.visibilityState === 'hidden' && sessaoCaixa && db.filaEnvio.length) {
+    processarFilaEnvio();
   }
 });
 
