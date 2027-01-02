@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JM Pet — Caixa</title>
 <style>
+:root{
+  --bg:#fff7ef;
+  --surface:#ffffff;
+  --ink:#161616;
+  --brand:#ff7a00;
+  --header-bg:#111111;
+  --ok:#0a8a3a;
+  --bad:#d61f1f;
+  --blue:#1565c0;
+  --radius:16px;
+}
 *{box-sizing:border-box;font-family:system-ui,Arial}body{margin:0;background:#fff7ef;color:#161616}
 header{background:#111;color:#fff;padding:16px;text-align:center}header b{color:#ff7a00;font-size:24px}
 nav{display:flex;gap:6px;overflow:auto;padding:10px;background:#fff;position:sticky;top:0;z-index:10}nav button{flex:1;border:0;border-radius:999px;padding:12px;background:#eee;font-weight:700;white-space:nowrap;cursor:pointer}nav button.on{background:#ff7a00;color:#fff}
@@ -264,7 +275,7 @@ const tabs = [
 ];
 
 const save = () => localStorage.setItem('jmpet-caixa', JSON.stringify(db));
-const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function sum(arr, f) { return arr.filter(f).reduce((a, x) => a + (+x.valor || 0), 0); }
 
 function ehAdmin() {
@@ -1735,7 +1746,6 @@ function render() {
       ['Venda líquida (vendas − saídas)', vendaLiq, vendaLiq >= 0 ? 'ok' : 'bad', false]
     ].map(x => `<div><div class=lab>${x[0]}</div><div class="big ${x[2]}">${x[3] && x[1] > 0 ? '− ' : ''}${brl(x[1])}</div></div>`).join('')}</div></div>
     <p id=msgAcao style="font-weight:900;margin:4px 0"></p>
-    const _confDia = Object.assign({}, db.conferencias[data] || {}, (db.rascunhosConf && db.rascunhosConf[chaveConfLoja(data)]) || {});
     <div class=card><h3>Conferência</h3><label>Pix na conta (obrigatório, mínimo 0)</label><input id=cpix type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].pix_informado !== undefined ? db.conferencias[data].pix_informado : ''}" onchange="salvarRascunhoConferencia()"><label>Cartão na máquina (obrigatório, mínimo 0)</label><input id=ccart type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].cartao_informado !== undefined ? db.conferencias[data].cartao_informado : ''}" onchange="salvarRascunhoConferencia()"><label>Dinheiro contado (obrigatório, mínimo 0)</label><input id=cdin type=number min=0 step=.01 autocomplete="off" placeholder="Ex.: 0,00" value="${db.conferencias[data] && db.conferencias[data].dinheiro_contado !== undefined ? db.conferencias[data].dinheiro_contado : ''}" onchange="salvarRascunhoConferencia()"><label>Abertura de caixa</label><input id=cabe type=number step=.01 autocomplete="off" value=${db.aberturas[data] || 0} onchange="salvarAberturaManual(this)"><p id=msgAbertura style="font-weight:900"></p>
     <h3>Contar o dinheiro</h3><div class=pay style="grid-template-columns:1fr 1fr"><button id=btnAbe onclick="modoContagem='abertura';contagemMexeu=false;montarContagem()">Abertura do caixa</button><button id=btnFec onclick="modoContagem='fechamento';contagemMexeu=false;montarContagem()">Fechamento do caixa</button></div><div id=contagem></div><p>Total contado: <b class=big id=totalContado>R$ 0,00</b></p>
     <button class="btn btn-blue" onclick="conferir()">Conferir caixa</button><p id=conf></p></div>
@@ -2344,8 +2354,10 @@ function calcTroco() {
     trocoEl.innerHTML = '';
     return;
   }
-  const total = carrinho.reduce((a, x) => a + x.valor, 0) + itemAtual().valor;
-  const pg = +(document.getElementById('pagou') || {}).value || 0;
+  const granelAtual = (tipoDesc === 'granel' && typeof montarItemGranelAtual === 'function') ? montarItemGranelAtual() : null;
+  const atualValor = granelAtual ? (+granelAtual.valor || 0) : itemAtual().valor;
+  const total = carrinho.reduce((a, x) => a + x.valor, 0) + atualValor;
+  const pg = parseValorBR((document.getElementById('pagou') || {}).value || '');
   trocoEl.innerHTML = pg > 0 ? (pg >= total ? `Troco: <b class=ok>${brl(pg - total)}</b>` : `<b class=bad>Falta ${brl(total - pg)}</b>`) : '';
 }
 
@@ -2438,6 +2450,7 @@ function calcGranelPorValor() {
   } else {
     if (totEl) totEl.textContent = brl(0);
   }
+  calcTroco();
 }
 
 function calcGranelPorKg() {
@@ -2450,6 +2463,7 @@ function calcGranelPorKg() {
     vEl.value = total > 0 ? total.toFixed(2).replace('.', ',') : '';
   }
   if (totEl) totEl.textContent = brl(total);
+  calcTroco();
 }
 
 function marcarPayGranel() {
