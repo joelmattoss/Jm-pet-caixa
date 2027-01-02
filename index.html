@@ -288,6 +288,8 @@ let visaoVendasDia = 'vendas';
 let ocultarAudAbertura = true;
 let mesRank = hojeLocal().slice(0, 7);
 let metricGrafico = 'qtd';
+let filtroEstoqueCatalogo = '';
+let mostrarTodosBancoPedidos = true;
 const SENHA_EXCLUIR_LOJA = 'cardeal';
 
 const notas = [
@@ -652,8 +654,8 @@ function coletarPedidosPorFornecedor(mesRef) {
   universoItens.forEach(it => {
     const est = getEstoqueAtual(it.nome);
     const meta = getMetaEstoque(it.nome);
-    const pedir = Math.max(0, meta - est);
-    if (pedir > 0) {
+    const pedir = meta > 0 ? Math.max(0, meta - est) : 0;
+    if (meta > 0 && pedir > 0) {
       const f = detectarFornecedor(it.nome);
       itensPedidoPorForn[f] = itensPedidoPorForn[f] || [];
       itensPedidoPorForn[f].push({ nome: it.nome, vendido: it.qtd, sacosAbertos: it.sacosAbertos || 0, est, meta, pedir });
@@ -812,16 +814,106 @@ function removerItemPedidoAvulso(id) {
 
 function obterUniversoReposicao(mesRef) {
   const rk = calcularRankingsMes(mesRef);
-  const universo = [...rk.racoes, ...rk.topProdutos.filter(p => !rk.racoes.some(r => semAcento(r.nome) === semAcento(p.nome)))];
-  const vistos = new Set(universo.map(x => semAcento(x.nome)));
+  const universo = [];
+  const indicePorChave = {};
+
+  function garantirItem(nome, extra) {
+    const k = semAcento(nome);
+    if (!k) return null;
+    if (indicePorChave[k] === undefined) {
+      const obj = Object.assign({
+        nome: String(nome).trim(),
+        codigo: '',
+        qtd: 0,
+        sacosAbertos: 0,
+        valor: 0,
+        fornecedor: detectarFornecedor(nome),
+        noBanco: false,
+        avulsoId: null
+      }, extra || {});
+      indicePorChave[k] = universo.length;
+      universo.push(obj);
+    } else if (extra) {
+      Object.assign(universo[indicePorChave[k]], extra);
+    }
+    return universo[indicePorChave[k]];
+  }
+
+  // 1. Todos os produtos / rações do banco de dados (qualquer categoria)
+  const banco = (Array.isArray(db.produtos) && db.produtos.length) ? db.produtos : (db.produtosCatalogo || []);
+  banco.forEach(p => {
+    if (!p || !p.nome) return;
+    garantirItem(p.nome, { codigo: p.codigo || '', noBanco: true });
+  });
+
+  // 2. Vendas / saídas do mês selecionado
+  rk.topProdutos.forEach(p => {
+    garantirItem(p.nome, {
+      qtd: (garantirItem(p.nome)?.qtd || 0) + (+p.qtd || 0),
+      sacosAbertos: p.sacosAbertos || 0,
+      valor: p.valor || 0
+    });
+  });
+  rk.graneis.forEach(g => {
+    garantirItem(g.nome, {
+      qtd: (garantirItem(g.nome)?.qtd || 0) + (+g.qtd || 0),
+      valor: g.valor || 0
+    });
+  });
+
+  // 3. Itens avulsos adicionados manualmente com '+'
   const avulsos = (db.pedidosAvulsos || []).filter(a => (!a.mes || a.mes === mesRef) && (!a.loja || a.loja === lojaAtual));
   avulsos.forEach(a => {
-    const k = semAcento(a.nome);
-    if (!k || vistos.has(k)) return;
-    vistos.add(k);
-    universo.push({ nome: a.nome, qtd: 0, sacosAbertos: 0, valor: 0, fornecedor: a.fornecedor || detectarFornecedor(a.nome), avulsoId: a.id });
+    garantirItem(a.nome, {
+      fornecedor: a.fornecedor || detectarFornecedor(a.nome),
+      avulsoId: a.id
+    });
   });
+
   return { rk, universo };
+}
+
+async function atualizarEstoqueItemBanco(nomeProd) {
+  if (!ehAdmin()) return;
+  if (!exigirOnlineLogado('msgEstBanco')) return;
+  const msg = document.getElementById('msgEstBanco');
+  const prod = encontrarProdutoVinculado(nomeProd);
+  if (!prod || !prod.id) {
+    if (msg) { msg.textContent = `Item "${nomeProd}" sem vínculo no banco — salvo apenas localmente.`; msg.style.color = '#ef6c00'; }
+    return;
+  }
+  const est = getEstoqueAtual(nomeProd);
+  const meta = getMetaEstoque(nomeProd);
+  const forn = detectarFornecedor(nomeProd);
+  try {
+    let r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prod.id), {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(meta > 0 ? { estoque: est, meta_estoque: meta, fornecedor: forn } : { estoque: est })
+    });
+    if (!r.ok && meta > 0) {
+      r = await supaFetch('/rest/v1/produtos?id=eq.' + encodeURIComponent(prod.id), {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ estoque: est })
+      });
+    }
+    if (r.ok) {
+      prod.estoqueBanco = est;
+      save();
+      if (msg) {
+        msg.textContent = meta > 0
+          ? `✓ "${prod.nome}" atualizado no banco (estoque: ${est}, meta: ${meta} → pedido).`
+          : `✓ Estoque de "${prod.nome}" atualizado no banco para ${est} (sem meta = não entra em pedido).`;
+        msg.style.color = '#0a8a3a';
+      }
+    } else if (msg) {
+      msg.textContent = `🔴 Falha ao atualizar "${prod.nome}" no banco.`;
+      msg.style.color = '#d61f1f';
+    }
+  } catch (_e) {
+    if (msg) { msg.textContent = '🔴 Erro de conexão ao atualizar estoque.'; msg.style.color = '#d61f1f'; }
+  }
 }
 
 async function sincronizarEstoqueBanco() {
@@ -1790,7 +1882,14 @@ async function sincronizarSupa(silencioso) {
     const novoHash = JSON.stringify({ p: prods, l: rows, c: crows, cf: confs, a: auds, lj: lojaAtual, f: db.filaEnvio.length });
 
     if (Array.isArray(prods)) {
-      db.produtos = prods.map(p => ({ id: p.id, nome: p.nome, codigo: p.codigo_barras || '', preco: +p.preco_venda || 0, estoqueBanco: p.estoque }));
+      db.produtos = prods.map(p => ({
+        id: p.id,
+        nome: p.nome,
+        codigo: p.codigo_barras || '',
+        preco: +p.preco_venda || 0,
+        estoqueBanco: p.estoque
+      }));
+      db.produtosCatalogo = db.produtos.slice();
       prods.forEach(p => {
         if (p.estoque !== undefined && p.estoque !== null) {
           const k = chaveEstLoja(p.nome);
@@ -2129,19 +2228,21 @@ function render() {
 
     <div class=card>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <h3 style="margin:0">🧮 Estoque, Meta e Classificação de Fornecedor (Reposição)</h3>
-        <button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important;padding:8px 12px" onclick="sincronizarEstoqueBanco()">☁️ Atualizar estoque no banco</button>
+        <h3 style="margin:0">🧮 Estoque, Meta e Pedidos do Banco (${universoItens.length} itens)</h3>
+        <button type=button class="btn-mini btn-blue" style="background:#1565c0;color:#fff!important;padding:8px 12px" onclick="sincronizarEstoqueBanco()">☁️ Atualizar todos no banco</button>
       </div>
-      <p style="font-size:13px;color:#555">Informe o <b>Estoque na prateleira agora</b> (atualiza o saldo existente no banco, ex.: 3) e a <b>Meta</b> (ex.: 5 → pede <b>2 un</b>).</p>
+      <p style="font-size:13px;color:#555">Se informar <b>só Estoque agora</b> (Meta = 0), apenas atualiza o estoque no banco e <b>não entra em pedido</b>. Se informar <b>Meta &gt; Estoque</b>, entra em <b>Pedido</b>.</p>
       <p id=msgEstBanco style="font-weight:900;margin:4px 0 8px"></p>
+
+      <input id=buscaEstoqueBanco type=text autocomplete="off" placeholder="🔍 Buscar qualquer produto ou ração no banco (nome ou código)..." value="${esc(filtroEstoqueCatalogo)}" oninput="filtroEstoqueCatalogo=this.value;render()">
 
       <div style="background:#fffdf9;border:1px solid #f0e2d4;border-radius:12px;padding:10px;margin-bottom:10px">
         <div style="font-weight:800;margin-bottom:6px">➕ Adicionar item à lista de pedido por fornecedor</div>
         <div class=grid style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
           <div><label>Fornecedor</label><select id=addPedForn>${todosNomesForn.map(fn => `<option value="${esc(fn)}">${esc(fn)}</option>`).join('')}</select></div>
-          <div><label>Produto / Ração</label><input id=addPedNome list=plistPedidos autocomplete="off" placeholder="Ex.: Perrus Cat 10kg"><datalist id=plistPedidos>${(db.produtos || []).map(p => `<option value="${esc(p.nome)}">`).join('')}</datalist></div>
+          <div><label>Produto / Ração (banco)</label><input id=addPedNome list=plistPedidos autocomplete="off" placeholder="Busque nome ou código"><datalist id=plistPedidos>${(db.produtos || []).map(p => `<option value="${esc(p.nome)}">`).join('')}</datalist></div>
           <div><label>Estoque agora</label><input id=addPedEst type=number min=0 value=0></div>
-          <div><label>Meta</label><input id=addPedMeta type=number min=0 value=0></div>
+          <div><label>Meta (opcional)</label><input id=addPedMeta type=number min=0 value=0></div>
         </div>
         <button type=button class="btn btn-blue" onclick="adicionarItemPedidoFornecedor()">+ Adicionar ao pedido do fornecedor</button>
         <p id=msgAddPed style="font-weight:900;margin:6px 0 0"></p>
@@ -2149,24 +2250,34 @@ function render() {
 
       <div style="overflow-x:auto">
       <table>
-        <tr><th>Ração / Produto</th><th>Vendido / Aberto</th><th>Fornecedor</th><th>Estoque agora</th><th>Meta</th><th>Pedir</th></tr>
-        ${universoItens.slice(0, 60).map(it => {
-          const est = getEstoqueAtual(it.nome);
-          const meta = getMetaEstoque(it.nome);
-          const pedir = Math.max(0, meta - est);
-          const fornAtual = detectarFornecedor(it.nome);
-          const vinculo = encontrarProdutoVinculado(it.nome);
-          const seloBanco = vinculo && vinculo.id ? ' <small class="ok">(banco)</small>' : ' <small style="color:#888">(local)</small>';
-          const btnRem = it.avulsoId ? `<button type=button class="btn-mini btn-del" onclick="removerItemPedidoAvulso('${it.avulsoId}')">✕</button>` : '';
-          return `<tr>
-            <td>${esc(it.nome)}${seloBanco} ${btnRem}</td>
-            <td><b>${it.qtd}</b>${it.sacosAbertos ? ` <small>(${it.sacosAbertos} aberto)</small>` : ''}</td>
-            <td><select class="sel-sm" onchange="definirFornecedorProduto('${String(it.nome).replace(/'/g, '')}', this.value)">${todosNomesForn.map(fn => `<option value="${esc(fn)}" ${fornAtual === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
-            <td><input class="input-sm" type=number min=0 value="${est}" onchange="setEstoqueAtual('${String(it.nome).replace(/'/g, '')}', this.value);render()"></td>
-            <td><input class="input-sm" type=number min=0 value="${meta}" onchange="setMetaEstoque('${String(it.nome).replace(/'/g, '')}', this.value);render()"></td>
-            <td><b class="${pedir > 0 ? 'bad' : 'ok'}">${pedir > 0 ? pedir + ' un' : '✓ OK'}</b></td>
-          </tr>`;
-        }).join('') || '<tr><td colspan="6">Nenhuma movimentação no mês ainda. Use o botão + acima.</td></tr>'}
+        <tr><th>Produto / Ração</th><th>Vendido / Aberto</th><th>Fornecedor</th><th>Estoque agora</th><th>Meta</th><th>Pedido</th><th>Ação</th></tr>
+        ${(() => {
+          const q = semAcento(filtroEstoqueCatalogo);
+          const filtrados = universoItens.filter(it => !q || semAcento(it.nome).includes(q) || semAcento(it.codigo || '').includes(q));
+          if (!filtrados.length) return '<tr><td colspan="7">Nenhum produto encontrado no banco para esse filtro.</td></tr>';
+          return filtrados.slice(0, 120).map(it => {
+            const est = getEstoqueAtual(it.nome);
+            const meta = getMetaEstoque(it.nome);
+            const pedir = meta > 0 ? Math.max(0, meta - est) : 0;
+            const fornAtual = detectarFornecedor(it.nome);
+            const vinculo = encontrarProdutoVinculado(it.nome);
+            const seloBanco = vinculo && vinculo.id ? ' <small class="ok">(banco)</small>' : ' <small style="color:#888">(local)</small>';
+            const btnRem = it.avulsoId ? `<button type=button class="btn-mini btn-del" onclick="removerItemPedidoAvulso('${it.avulsoId}')">✕</button>` : '';
+            const nomeSafe = String(it.nome).replace(/'/g, '');
+            const statusPed = meta <= 0
+              ? '<span style="color:#666">Só estoque</span>'
+              : (pedir > 0 ? `<b class="bad">${pedir} un</b>` : '<b class="ok">✓ OK</b>');
+            return `<tr>
+              <td>${esc(it.nome)}${it.codigo ? ' <small style="color:#666">(' + esc(it.codigo) + ')</small>' : ''}${seloBanco} ${btnRem}</td>
+              <td><b>${it.qtd}</b>${it.sacosAbertos ? ` <small>(${it.sacosAbertos} aberto)</small>` : ''}</td>
+              <td><select class="sel-sm" onchange="definirFornecedorProduto('${nomeSafe}', this.value)">${todosNomesForn.map(fn => `<option value="${esc(fn)}" ${fornAtual === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
+              <td><input class="input-sm" type=number min=0 value="${est}" onchange="setEstoqueAtual('${nomeSafe}', this.value);render()"></td>
+              <td><input class="input-sm" type=number min=0 value="${meta}" onchange="setMetaEstoque('${nomeSafe}', this.value);render()"></td>
+              <td>${statusPed}</td>
+              <td><button type=button class="btn-mini btn-edit" onclick="atualizarEstoqueItemBanco('${nomeSafe}')">💾 Salvar</button></td>
+            </tr>`;
+          }).join('');
+        })()}
       </table>
       </div>
     </div>
