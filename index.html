@@ -92,6 +92,39 @@ button,input{touch-action:manipulation}
   </div>
 </div>
 
+<div id="modalLojas" class="modal-bg" onclick="if(event.target===this)fecharModalLojas()">
+  <div class="modal-box" style="border-top-color:#0a8a3a">
+    <h3 style="margin-top:0">Gerenciar Lojas</h3>
+    <p style="font-size:13px;color:#555;margin-top:-6px">Crie novas unidades ou exclua uma loja existente (exclusão exige senha de segurança).</p>
+    <label>Nome da nova loja</label>
+    <input id="novaLojaNome" type="text" placeholder="Ex.: JM Pet 2">
+    <label>Endereço / Referência</label>
+    <input id="novaLojaEnd" type="text" placeholder="Ex.: Loja 2 — Centro, Remanso, BA">
+    <button type="button" class="btn btn-green" onclick="criarNovaLoja()">+ Criar loja</button>
+    <p id="msgNovaLoja" style="font-weight:900;margin:8px 0"></p>
+    <h4 style="margin:14px 0 6px">Lojas cadastradas</h4>
+    <div id="listaLojasModal"></div>
+    <button type="button" class="btn btn-gray" style="margin-top:12px" onclick="fecharModalLojas()">Fechar</button>
+  </div>
+</div>
+
+<div id="modalExcluirLoja" class="modal-bg" onclick="if(event.target===this)fecharModalExcluirLoja()">
+  <div class="modal-box" style="border-top-color:#d61f1f">
+    <h3 style="margin-top:0;color:#d61f1f">Confirmar exclusão de loja</h3>
+    <p id="modalExclLojaInfo" style="font-size:14px;color:#333;margin-top:-4px"></p>
+    <p style="background:#fff3e0;border:1px solid #ff9800;border-radius:10px;padding:8px 12px;font-size:13px;color:#5d4037;margin:8px 0 12px">
+      <b>Lembrete para administradores:</b> digite o nome do <b>pássaro</b>.
+    </p>
+    <label>Senha de exclusão</label>
+    <input id="senhaExclLoja" type="password" placeholder="Digite a senha...">
+    <p id="msgExclLoja" style="font-weight:900;margin:6px 0 12px"></p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <button type="button" class="btn btn-gray" onclick="fecharModalExcluirLoja()">Cancelar</button>
+      <button type="button" class="btn btn-red" onclick="confirmarExclusaoLoja()">Excluir loja</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const SUPA_URL = 'https://asxopkpixzaqwhouhkit.supabase.co';
 const SUPA_KEY = 'sb_publishable_wTJOV7itLe2AH1xMGEuNdw_Dl8VtOjn';
@@ -173,6 +206,8 @@ let supaRtClient = null;
 let supaRtChannel = null;
 let rtConectado = false;
 let fechamentoBloqueadoPendente = null;
+let lojaParaExcluir = null;
+const SENHA_EXCLUIR_LOJA = 'cardeal';
 
 const notas = [
   [200, 'Notas de 200'], [100, 'Notas de 100'], [50, 'Notas de 50'], [20, 'Notas de 20'],
@@ -444,7 +479,7 @@ function renderSeletorLoja() {
     const label = l.endereco ? `${l.nome} — ${l.endereco}` : l.nome;
     return `<option value="${esc(l.nome)}" ${lojaAtual === l.nome ? 'selected' : ''}>🏪 ${esc(label)}</option>`;
   }).join('');
-  bar.innerHTML = `<select onchange="mudarLoja(this.value)">${opcoes}</select>${rtBadge}`;
+  bar.innerHTML = `<select onchange="mudarLoja(this.value)">${opcoes}</select><button type="button" class="btn-mini btn-green" style="background:#0a8a3a;color:#fff!important;padding:6px 10px;border-radius:999px;border:0;font-weight:800;font-size:13px;cursor:pointer" onclick="abrirModalLojas()">+ Lojas</button>${rtBadge}`;
 }
 
 function mudarLoja(novaLoja) {
@@ -453,6 +488,136 @@ function mudarLoja(novaLoja) {
   localStorage.setItem('caixa-loja', lojaAtual);
   render();
   if (sessaoCaixa) sincronizarSupa(false);
+}
+
+function renderListaLojasModal() {
+  const el = document.getElementById('listaLojasModal');
+  if (!el) return;
+  if (!db.lojas || !db.lojas.length) {
+    el.innerHTML = '<p style="color:#666">Nenhuma loja cadastrada.</p>';
+    return;
+  }
+  el.innerHTML = db.lojas.map(l => {
+    const label = l.endereco ? `${esc(l.nome)} <small style="color:#666">(${esc(l.endereco)})</small>` : esc(l.nome);
+    const podeExcluir = db.lojas.length > 1;
+    const btnExcl = podeExcluir
+      ? `<button type="button" class="btn-mini btn-del" onclick="abrirModalExcluirLoja('${String(l.nome).replace(/'/g, "\'")}')">🗑 Excluir</button>`
+      : `<small style="color:#888">(principal)</small>`;
+    return `<div class="item-row"><span>🏪 <b>${label}</b></span>${btnExcl}</div>`;
+  }).join('');
+}
+
+function abrirModalLojas() {
+  if (!ehAdmin()) return;
+  document.getElementById('novaLojaNome').value = '';
+  document.getElementById('novaLojaEnd').value = '';
+  document.getElementById('msgNovaLoja').textContent = '';
+  renderListaLojasModal();
+  document.getElementById('modalLojas').classList.add('open');
+}
+
+function fecharModalLojas() {
+  document.getElementById('modalLojas').classList.remove('open');
+}
+
+async function criarNovaLoja() {
+  if (!ehAdmin()) return;
+  const nome = document.getElementById('novaLojaNome').value.trim();
+  const endereco = document.getElementById('novaLojaEnd').value.trim();
+  const msg = document.getElementById('msgNovaLoja');
+  if (!nome) {
+    msg.textContent = 'Digite o nome da nova loja.';
+    msg.style.color = '#d61f1f';
+    return;
+  }
+  if (db.lojas.some(l => String(l.nome).toLowerCase() === nome.toLowerCase())) {
+    msg.textContent = 'Já existe uma loja com esse nome.';
+    msg.style.color = '#d61f1f';
+    return;
+  }
+  if (sessaoCaixa) {
+    try {
+      msg.textContent = 'Criando loja no banco de dados...';
+      msg.style.color = '#1565c0';
+      const r = await supaFetch('/rest/v1/lojas?on_conflict=nome', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ nome, endereco, ativa: true })
+      });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        msg.textContent = '🔴 Erro ao criar no banco: ' + (e.message || r.status);
+        msg.style.color = '#d61f1f';
+        return;
+      }
+    } catch (e) {
+      msg.textContent = '🔴 Sem conexão para criar loja no banco.';
+      msg.style.color = '#d61f1f';
+      return;
+    }
+  }
+  db.lojas.push({ nome, endereco, ativa: true });
+  save();
+  renderSeletorLoja();
+  renderListaLojasModal();
+  document.getElementById('novaLojaNome').value = '';
+  document.getElementById('novaLojaEnd').value = '';
+  msg.textContent = `✓ Loja "${nome}" criada com sucesso!`;
+  msg.style.color = '#0a8a3a';
+}
+
+function abrirModalExcluirLoja(nomeLoja) {
+  if (!ehAdmin() || !nomeLoja) return;
+  lojaParaExcluir = nomeLoja;
+  document.getElementById('modalExclLojaInfo').innerHTML = `Você está prestes a excluir a loja <b>${esc(nomeLoja)}</b>.`;
+  document.getElementById('senhaExclLoja').value = '';
+  document.getElementById('msgExclLoja').textContent = '';
+  document.getElementById('modalExcluirLoja').classList.add('open');
+}
+
+function fecharModalExcluirLoja() {
+  lojaParaExcluir = null;
+  document.getElementById('modalExcluirLoja').classList.remove('open');
+}
+
+async function confirmarExclusaoLoja() {
+  if (!ehAdmin() || !lojaParaExcluir) return;
+  const senha = (document.getElementById('senhaExclLoja').value || '').trim().toLowerCase();
+  const msg = document.getElementById('msgExclLoja');
+  if (senha !== SENHA_EXCLUIR_LOJA) {
+    msg.textContent = 'Senha incorreta! Dica para administradores: pássaro.';
+    msg.style.color = '#d61f1f';
+    return;
+  }
+  const alvo = lojaParaExcluir;
+  if (sessaoCaixa) {
+    try {
+      const r = await supaFetch('/rest/v1/lojas?nome=eq.' + encodeURIComponent(alvo), {
+        method: 'DELETE'
+      });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        msg.textContent = '🔴 Erro ao excluir no banco: ' + (e.message || r.status);
+        msg.style.color = '#d61f1f';
+        return;
+      }
+    } catch (e) {
+      msg.textContent = '🔴 Sem conexão para excluir no banco.';
+      msg.style.color = '#d61f1f';
+      return;
+    }
+  }
+  db.lojas = db.lojas.filter(l => l.nome !== alvo);
+  if (lojaAtual === alvo) {
+    lojaAtual = (db.lojas[0] && db.lojas[0].nome) || LOJA_PADRAO;
+    localStorage.setItem('caixa-loja', lojaAtual);
+  }
+  save();
+  fecharModalExcluirLoja();
+  renderSeletorLoja();
+  renderListaLojasModal();
+  render();
+  if (sessaoCaixa) sincronizarSupa(true);
 }
 
 function iniciarRealtime() {
