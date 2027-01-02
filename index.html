@@ -2125,14 +2125,20 @@ function montarContagem() {
   if (f) f.className = modoContagem === 'fechamento' ? 'on' : '';
   const contEl = document.getElementById('contagem');
   if (!contEl) return;
-  contEl.innerHTML = notas.map(([v, n]) => `<div class=count><span>${n}<br><small>${brl(v)}</small></span><button onclick="mudar(${v},-1)">−</button><input type=number min=0 value=${contagem[v] || 0} onchange="contagem[${v}]=Math.max(0,+this.value||0);contagemMexeu=true;totalizar()"><button onclick="mudar(${v},1)">+</button></div>`).join('');
+  contEl.innerHTML = notas.map(([v, n]) => `<div class=count><span>${n}<br><small>${brl(v)}</small></span><button type=button onclick="mudar(${v},-1)">−</button><input type=number min=0 autocomplete="off" value=${contagem[v] || 0} onchange="contagem[${v}]=Math.max(0,+this.value||0);contagemMexeu=true;totalizar()"><button type=button onclick="mudar(${v},1)">+</button></div>`).join('');
   totalizar();
 }
 
 function mudar(v, d) {
   contagem[v] = Math.max(0, (contagem[v] || 0) + d);
   contagemMexeu = true;
-  montarContagem();
+  const contEl = document.getElementById('contagem');
+  if (contEl) {
+    const inputs = contEl.querySelectorAll('input[type="number"]');
+    const idx = notas.findIndex(x => x[0] === v);
+    if (idx >= 0 && inputs[idx]) inputs[idx].value = contagem[v] || 0;
+  }
+  totalizar();
 }
 
 function totalizar() {
