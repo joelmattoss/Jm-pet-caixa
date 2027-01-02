@@ -478,7 +478,7 @@ function detectarFornecedor(ref) {
   return 'Sem fornecedor';
 }
 
-function definirFornecedorProduto(ref, forn, semRedesenhar) {
+function definirFornecedorProduto(ref, forn) {
   db.prodFornecedor = db.prodFornecedor || {};
   const p = resolverProduto(ref).prod;
   const k = (p && temId(p)) ? 'id:' + p.id : semAcento(ref);
@@ -486,7 +486,7 @@ function definirFornecedorProduto(ref, forn, semRedesenhar) {
   db.prodFornecedor[k] = forn || 'Sem fornecedor';
   publicarEstado('forn|' + k, db.prodFornecedor[k], '*');
   save();
-  if (!semRedesenhar) redesenharMantendoFoco();
+  render();
 }
 
 function adicionarFornecedor() {
@@ -573,22 +573,20 @@ function quebrarItensVenda(vendaObj) {
   });
   if (itens.length === 1) itens[0].estValor = valor;
   else {
-    const conhecido = itens.reduce((t, x) => t + x.estValor, 0);
+    const conhecido = itens.reduce((a, x) => a + x.estValor, 0);
     const semPreco = itens.filter(x => !x.estValor);
     const resto = Math.max(0, valor - conhecido);
-    // itens sem preço no texto: divide o restante na proporção do preço de cadastro
-    const pesos = semPreco.map(x => { const pr = resolverProduto(x.nome).prod; return pr ? (+pr.preco || 0) * x.qtd : 0; });
-    const usarPesos = pesos.every(v => v > 0);
-    const somaPesos = pesos.reduce((t, v) => t + v, 0);
-    semPreco.forEach((x, i) => { x.estValor = usarPesos ? resto * pesos[i] / somaPesos : resto / semPreco.length; });
-    // desconto ou retificação: ajusta para a soma bater com o valor da venda
-    const soma = itens.reduce((t, x) => t + x.estValor, 0);
-    if (soma > 0 && Math.abs(soma - valor) > 0.005) itens.forEach(x => { x.estValor *= valor / soma; });
+    semPreco.forEach(x => { x.estValor = resto / semPreco.length; });
   }
   return itens;
 }
 
 function abrirSacoParaGranel() {
+  if (!ehAdmin()) {
+    const m = document.getElementById('msgVenda') || document.getElementById('msgAcao');
+    if (m) { m.textContent = '🔒 Apenas administradores (Joel/Jacqueline) podem abrir saco para granel.'; m.style.color = '#d61f1f'; }
+    return;
+  }
   let ref = '';
   if (tipoDesc === 'granel') {
     if (_granelItemAtual) ref = refDe(_granelItemAtual);
@@ -888,14 +886,13 @@ async function adicionarItemPedidoFornecedor() {
   publicarEstado('pedido|' + novo.id, novo);
   setEstoqueAtual(ref, est);
   setMetaEstoque(ref, meta);
-  definirFornecedorProduto(ref, forn, true);
-  render();
+  definirFornecedorProduto(ref, forn); // salva e redesenha a tela
 
   const destino = meta > est ? `pedir ${meta - est} un de ${forn}` : (meta > 0 ? 'estoque já atende a meta' : 'só estoque, fora dos pedidos');
   if (r.prod && temId(r.prod) && estaOnlineELogado()) {
     dizer(`Salvando "${rotulo}" no banco...`, '#1565c0');
     const res = await salvarReposicaoNoBanco(r.prod, ref);
-    renderTabelaReposicao(); // só a tabela: o formulário em digitação fica como está
+    render();
     dizer(res.texto + ` (${destino})`, res.cor);
   } else {
     dizer(`✓ "${rotulo}" salvo só neste aparelho (local): ${destino}.`, '#ef6c00');
@@ -1669,7 +1666,10 @@ async function processarFilaEnvio() {
         if (res.ok) { remover(); continue; }
         tudoOk = false;
         if (res.status === 403) {
-          setStatusSync('Servidor recusou por permissão (RLS). Registro mantido neste aparelho.', '#ff8a80');
+          const txt403 = '🔒 Servidor recusou por permissão (RLS). Registro mantido neste aparelho.';
+          setStatusSync(txt403, '#ff8a80');
+          const elV = document.getElementById('msgVenda') || document.getElementById('msgAcao');
+          if (elV) { elV.textContent = txt403; elV.style.color = '#d61f1f'; }
         } else if (res.bloqueado) {
           remover();
           setStatusSync(res.msg, '#ff8a80');
@@ -1995,6 +1995,7 @@ function botoesAdmin(k, idx) {
 }
 
 function salvarAberturaManual(el) {
+  if (!ehAdmin()) return;
   const novoVal = Math.max(0, +el.value || 0);
   const antigoVal = db.aberturas[data] || 0;
   const saldoProjetado = saldoCaixaData(data) - antigoVal + novoVal;
@@ -2165,7 +2166,7 @@ function render() {
         <button type=button class="btn-mini btn-blue" style="height:52px;padding:0 16px;border-radius:14px;font-size:15px" onclick="adicionarItemUnificado()" title="Adicionar e abrir próximo espaço">+</button>
       </div>
 
-      <button type=button class="btn btn-amber" style="margin:6px 0 12px" onclick="abrirSacoParaGranel()">📦 Abrir saco p/ granel (−1 estoque, sem dinheiro no caixa)</button>
+      ${ehAdmin() ? '<button type=button class="btn btn-amber" style="margin:6px 0 12px" onclick="abrirSacoParaGranel()">📦 Abrir saco p/ granel (−1 estoque, sem dinheiro no caixa)</button>' : ''}
       <label>Cliente pagou com (para troco)</label>
       <input id=pagou type=number step=.01 autocomplete="off" oninput="calcTroco()">
       <p id=troco></p>
@@ -2994,8 +2995,14 @@ function venderPorCarrinho() {
   carrinho = [];
   _granelItemAtual = null;
   save();
+  const msgOk = `✅ Venda registrada: ${brl(total)} (${partes.map(x => x[0]).join(' + ')}).`;
   tab = meuPapel === 'colaborador' ? 'venda' : 'painel';
   render();
+  const alvoMsg = document.getElementById('msgVenda') || document.getElementById('msgAcao');
+  if (alvoMsg) {
+    alvoMsg.textContent = msgOk;
+    alvoMsg.style.color = '#0a8a3a';
+  }
 }
 
 
@@ -3169,6 +3176,7 @@ function chaveConfLoja(dt) {
 }
 
 function salvarRascunhoConferencia() {
+  if (!ehAdmin()) return;
   const cpix = document.getElementById('cpix');
   const ccart = document.getElementById('ccart');
   const cdin = document.getElementById('cdin');
@@ -3195,6 +3203,7 @@ function salvarRascunhoConferencia() {
 }
 
 function conferir() {
+  if (!ehAdmin()) return;
   if (!exigirOnlineLogado('conf')) return;
   const cpix = document.getElementById('cpix');
   const ccart = document.getElementById('ccart');
@@ -3476,18 +3485,6 @@ function itensAlteradosNoAparelho() {
   });
 }
 
-function redesenharMantendoFoco() {
-  // espera o foco chegar ao próximo campo antes de redesenhar
-  setTimeout(() => {
-    const ativo = document.activeElement;
-    const chave = ativo && ativo.dataset ? ativo.dataset.foco : '';
-    const y = window.scrollY;
-    render();
-    const alvo = chave && Array.from(document.querySelectorAll('[data-foco]')).find(e => e.dataset.foco === chave);
-    if (alvo) alvo.focus({ preventScroll: true });
-    window.scrollTo(0, y);
-  }, 0);
-}
 function renderTabelaReposicao() {
   const box = document.getElementById('tabelaReposicao');
   if (!box) return;
@@ -3510,9 +3507,9 @@ function renderTabelaReposicao() {
     const meta_ = [it.id !== null ? 'ID ' + it.id : '', it.apresentacao, it.codigo].filter(Boolean).map(esc).join(' • ');
     return `<tr>
       <td data-label="Produto"><b>${esc(it.nome)}</b><br><small style="color:#666">${meta_}</small> ${situacaoBanco(it)}</td>
-      <td data-label="Fornecedor"><select class="sel-sm" data-foco="${esc('forn ' + it.ref)}" ${trava} onchange="definirFornecedorProduto(${jsArg(it.ref)}, this.value)">${fornecedores.map(fn => `<option value="${esc(fn)}" ${forn === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
-      <td data-label="Estoque agora"><input class="input-sm" data-foco="${esc('est ' + it.ref)}" ${trava} type=number min=0 value="${est}" onchange="setEstoqueAtual(${jsArg(it.ref)}, this.value);redesenharMantendoFoco()"></td>
-      <td data-label="Meta"><input class="input-sm" data-foco="${esc('meta ' + it.ref)}" ${trava} type=number min=0 value="${meta}" onchange="setMetaEstoque(${jsArg(it.ref)}, this.value);redesenharMantendoFoco()"></td>
+      <td data-label="Fornecedor"><select class="sel-sm" ${trava} onchange="definirFornecedorProduto(${jsArg(it.ref)}, this.value)">${fornecedores.map(fn => `<option value="${esc(fn)}" ${forn === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}</select></td>
+      <td data-label="Estoque agora"><input class="input-sm" ${trava} type=number min=0 value="${est}" onchange="setEstoqueAtual(${jsArg(it.ref)}, this.value);render()"></td>
+      <td data-label="Meta"><input class="input-sm" ${trava} type=number min=0 value="${meta}" onchange="setMetaEstoque(${jsArg(it.ref)}, this.value);render()"></td>
       <td data-label="Destino">${destino}</td>
       <td data-label="Ação"><button type=button class="btn-mini btn-edit" ${trava} onclick="atualizarEstoqueItemBanco(${jsArg(it.ref)})">💾 Salvar</button>${it.avulsoId ? ` <button type=button class="btn-mini btn-del" title="Tirar da lista" onclick="removerItemPedidoAvulso(${jsArg(it.avulsoId)})">✕</button>` : ''}</td>
     </tr>`;
@@ -3578,7 +3575,7 @@ function somarEstoque(ref, delta, opId) {
   const k = chaveProduto(ref);
   db.estoqueLoja[k] = Math.max(0, antes + delta);
   if (estadoDisponivel !== false) {
-    enfileirarEnvio({ op: 'delta_estado', opId, payload: { loja: lojaAtual, chave: 'estoque|' + k.slice((lojaAtual || LOJA_PADRAO).length + 1), delta, inicial: antes } });
+    enfileirarEnvio({ op: 'delta_estado', opId, payload: { loja: lojaAtual, chave: 'estoque|' + k.slice(lojaAtual.length + 1), delta, inicial: antes } });
     agendarEnvioEstado();
   } else save();
 }
