@@ -582,11 +582,6 @@ function quebrarItensVenda(vendaObj) {
 }
 
 function abrirSacoParaGranel() {
-  if (!ehAdmin()) {
-    const m = document.getElementById('msgVenda') || document.getElementById('msgAcao');
-    if (m) { m.textContent = '🔒 Apenas administradores (Joel/Jacqueline) podem abrir saco para granel.'; m.style.color = '#d61f1f'; }
-    return;
-  }
   let ref = '';
   if (tipoDesc === 'granel') {
     if (_granelItemAtual) ref = refDe(_granelItemAtual);
@@ -2166,7 +2161,7 @@ function render() {
         <button type=button class="btn-mini btn-blue" style="height:52px;padding:0 16px;border-radius:14px;font-size:15px" onclick="adicionarItemUnificado()" title="Adicionar e abrir próximo espaço">+</button>
       </div>
 
-      ${ehAdmin() ? '<button type=button class="btn btn-amber" style="margin:6px 0 12px" onclick="abrirSacoParaGranel()">📦 Abrir saco p/ granel (−1 estoque, sem dinheiro no caixa)</button>' : ''}
+      <button type=button class="btn btn-amber" style="margin:6px 0 12px" onclick="abrirSacoParaGranel()">📦 Abrir saco p/ granel (−1 estoque, sem dinheiro no caixa)</button>
       <label>Cliente pagou com (para troco)</label>
       <input id=pagou type=number step=.01 autocomplete="off" oninput="calcTroco()">
       <p id=troco></p>
