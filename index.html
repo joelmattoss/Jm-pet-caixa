@@ -154,6 +154,7 @@ header .saudacao-bar b{font-size:inherit;color:inherit}
   <div style="font-weight:900;margin-top:6px">Fechamento de Caixa</div>
   <div id="saudacaoBar" class="saudacao-bar"></div>
   <div id="statusSync">Modo offline (localStorage)</div>
+  <div id="avisoPendente" role="status" style="display:none;background:#fff3e0;color:#8a3b00;font-weight:800;font-size:13px;border-radius:10px;padding:6px 10px;margin:6px auto;max-width:520px"></div>
   <div id="lojaBar" class="loja-bar"></div>
 </header>
 <div id="appShell" class="app-shell">
@@ -302,6 +303,30 @@ db.prodFornecedor = db.prodFornecedor || {};
 db.fornecedores = (Array.isArray(db.fornecedores) && db.fornecedores.length) ? db.fornecedores : structuredCloneSafe(DEFAULT_DB.fornecedores);
 db.pedidosAvulsos = Array.isArray(db.pedidosAvulsos) ? db.pedidosAvulsos : [];
 
+const CHAVE_FILA = 'jmpet-fila';
+let filaMemoria = [];
+function lerFila() {
+  try {
+    const f = JSON.parse(localStorage.getItem(CHAVE_FILA) || 'null');
+    if (Array.isArray(f)) filaMemoria = f;
+  } catch (_e) {}
+  return filaMemoria.slice();
+}
+function gravarFila(f) {
+  filaMemoria = Array.isArray(f) ? f : [];
+  try { localStorage.setItem(CHAVE_FILA, JSON.stringify(filaMemoria)); }
+  catch (_e) { alert('Memória do navegador cheia. Não feche o app antes de sincronizar.'); }
+}
+function ligarFila(alvo) {
+  const guardada = Array.isArray(alvo.filaEnvio) ? alvo.filaEnvio : [];
+  if (localStorage.getItem(CHAVE_FILA) === null && guardada.length) gravarFila(guardada);
+  delete alvo.filaEnvio;
+  Object.defineProperty(alvo, 'filaEnvio', { get: lerFila, set: gravarFila, enumerable: true, configurable: true });
+}
+ligarFila(db);
+db.estadoBase = db.estadoBase || {};
+db.conflitos = db.conflitos || [];
+
 let tab = 'painel';
 let pay = 'pix';
 let tipoDesc = 'pct';
@@ -311,6 +336,11 @@ let sessaoCaixa = null;
 try { sessaoCaixa = JSON.parse(localStorage.getItem('caixa-sessao') || 'null'); } catch (_e) { sessaoCaixa = null; }
 let meuPapel = (localStorage.getItem('caixa-papel') || '').trim().toLowerCase();
 let carrinho = [];
+try {
+  const salvo = JSON.parse(localStorage.getItem('jmpet-carrinho') || 'null');
+  if (salvo && salvo.loja === lojaAtualSalva() && Array.isArray(salvo.itens)) carrinho = salvo.itens;
+} catch (_e) {}
+function lojaAtualSalva() { return localStorage.getItem('caixa-loja') || LOJA_PADRAO; }
 let _buscaTimer = null;
 let contagem = {};
 let modoContagem = 'fechamento';
@@ -324,8 +354,15 @@ let itemRetificando = null;
 let prodEditandoRef = null;
 let diaReferencia = hojeLocal();
 let resincronizar = false;
+let estadoDisponivel = null; // tabela caixa_estado existe no Supabase?
+let canalEstado = null;
+let _envioEstado = null;
+let _salvandoProduto = false;
+let cargaCompletaEm = 0;
+let lojaCarregada = '';
+const DIAS_SYNC_RAPIDO = 45;
 const PREFIXO_SACO = 'ABERTURA_SACO: ';
-const CAMPOS_TEXTO = /^(desc|det|descSuprimento|addPedNome|addPedApres|pn|modalProdNome|modalRetDesc|modalRetDet|novoFornNome|fornNome_\d+|novaLojaNome|novaLojaEnd)$/;
+const CAMPOS_TEXTO = /^(prod|desc|det|descSuprimento|addPedNome|addPedApres|pn|modalProdNome|modalRetDesc|modalRetDet|novoFornNome|fornNome_\d+|novaLojaNome|novaLojaEnd)$/;
 const SIGLAS_VALIDAS = new Set(['und', 'unds', 'pct', 'pcts', 'pcte', 'kgs', 'grs', 'mls', 'cxs', 'pet', 'dvd', 'jm']);
 let lojaAtual = localStorage.getItem('caixa-loja') || LOJA_PADRAO;
 let minhaLojaFixa = localStorage.getItem('caixa-loja-fixa') || '';
@@ -356,7 +393,13 @@ const tabs = [
   ['manual', 'Manual'], ['conta', 'Conta']
 ];
 
-const save = () => localStorage.setItem('jmpet-caixa', JSON.stringify(db));
+const save = () => {
+  _versaoDados++;
+  try { localStorage.setItem('jmpet-caixa', JSON.stringify(db)); }
+  catch (_e) { setStatusSync('Memória do navegador cheia: não feche o app antes de sincronizar', '#ff8a80'); }
+  guardarCarrinho();
+  avisarPendentes();
+};
 const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function sum(arr, f) { return arr.filter(f).reduce((a, x) => a + (+x.valor || 0), 0); }
 
@@ -364,8 +407,33 @@ function ehAdmin() {
   return meuPapel !== 'colaborador';
 }
 
+const _semAcentoCache = new Map();
 function semAcento(s) {
-  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const chave = String(s || '');
+  let v = _semAcentoCache.get(chave);
+  if (v === undefined) {
+    v = chave.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    if (_semAcentoCache.size > 20000) _semAcentoCache.clear();
+    _semAcentoCache.set(chave, v);
+  }
+  return v;
+}
+// Índice montado uma vez e refeito só quando os dados mudam (save) ou a lista é trocada
+let _versaoDados = 0;
+let _indice = null;
+function indiceProdutos() {
+  const lista = produtosBanco();
+  if (_indice && _indice.lista === lista && _indice.tamanho === lista.length && _indice.versao === _versaoDados) return _indice;
+  const ix = { lista, tamanho: lista.length, versao: _versaoDados, id: new Map(), codigo: new Map(), completo: new Map(), nome: new Map(), memo: new Map() };
+  const juntar = (mapa, k, p) => { const a = mapa.get(k); if (a) a.push(p); else mapa.set(k, [p]); };
+  lista.forEach(p => {
+    if (temId(p)) ix.id.set(String(p.id), p);
+    if (p.codigo) juntar(ix.codigo, String(p.codigo), p);
+    juntar(ix.completo, semAcento(nomeCompleto(p)), p);
+    juntar(ix.nome, semAcento(p.nome), p);
+  });
+  _indice = ix;
+  return ix;
 }
 
 function chaveEstLoja(nomeProd) {
@@ -380,6 +448,7 @@ function getEstoqueAtual(ref) {
 function setEstoqueAtual(ref, val) {
   db.estoqueLoja = db.estoqueLoja || {};
   db.estoqueLoja[chaveProduto(ref)] = Math.max(0, Number(val) || 0);
+  publicarProduto('estoque', db.estoqueLoja, ref);
   save();
 }
 
@@ -391,6 +460,7 @@ function getMetaEstoque(ref) {
 function setMetaEstoque(ref, val) {
   db.metasLoja = db.metasLoja || {};
   db.metasLoja[chaveProduto(ref)] = Math.max(0, Number(val) || 0);
+  publicarProduto('meta', db.metasLoja, ref);
   save();
 }
 
@@ -414,6 +484,7 @@ function definirFornecedorProduto(ref, forn) {
   const k = (p && temId(p)) ? 'id:' + p.id : semAcento(ref);
   // 'Sem fornecedor' fica gravado para a palavra-chave não reclassificar o item
   db.prodFornecedor[k] = forn || 'Sem fornecedor';
+  publicarEstado('forn|' + k, db.prodFornecedor[k], '*');
   save();
   render();
 }
@@ -433,6 +504,7 @@ function adicionarFornecedor() {
     return;
   }
   db.fornecedores.push({ nome: n, palavras: palavras.trim() });
+  publicarEstado('fornecedores', db.fornecedores, '*');
   save();
   render();
   const m = document.getElementById('msgForn');
@@ -450,9 +522,10 @@ function salvarFornecedorEditado(idx) {
   db.fornecedores[idx] = { nome: novoNome, palavras: novasPal };
   if (nomeAntigo !== novoNome && db.prodFornecedor) {
     Object.keys(db.prodFornecedor).forEach(k => {
-      if (db.prodFornecedor[k] === nomeAntigo) db.prodFornecedor[k] = novoNome;
+      if (db.prodFornecedor[k] === nomeAntigo) { db.prodFornecedor[k] = novoNome; publicarEstado('forn|' + k, novoNome, '*'); }
     });
   }
+  publicarEstado('fornecedores', db.fornecedores, '*');
   save();
   render();
   const m = document.getElementById('msgForn');
@@ -466,9 +539,10 @@ function excluirFornecedor(idx) {
   db.fornecedores.splice(idx, 1);
   if (db.prodFornecedor) {
     Object.keys(db.prodFornecedor).forEach(k => {
-      if (db.prodFornecedor[k] === alvo) delete db.prodFornecedor[k];
+      if (db.prodFornecedor[k] === alvo) { delete db.prodFornecedor[k]; publicarEstado('forn|' + k, null, '*'); }
     });
   }
+  publicarEstado('fornecedores', db.fornecedores, '*');
   save();
   render();
 }
@@ -534,8 +608,8 @@ function abrirSacoParaGranel() {
   const estDepois = Math.max(0, estAntes - 1);
   if (!confirm(`Abrir 1 saco de "${nome}" para venda a granel?\nEstoque na prateleira: ${estAntes} → ${estDepois}\n(Não movimenta dinheiro no caixa; entra na saída/reposição do mês.)`)) return;
 
-  setEstoqueAtual(ref, estDepois);
   const id = uid('saco');
+  somarEstoque(ref, -1, 'saco:' + id);
   db.sacosAbertos.push({ id, remoto: true, data, hora: horaAgora(), loja: lojaAtual, produto: nome, qtd: 1 });
   registrarUndo({ tipo: 'abrir_saco', id, resumo: `Abertura de saco: ${nome} (${estAntes} → ${estDepois})` });
   save();
@@ -799,8 +873,12 @@ async function adicionarItemPedidoFornecedor() {
   const ref = r.prod ? refDe(r.prod) : comApres;
   const rotulo = r.prod ? nomeCompleto(r.prod) : comApres;
 
+  const antigos = (db.pedidosAvulsos || []).slice();
   db.pedidosAvulsos = (db.pedidosAvulsos || []).filter(a => !(a.mes === mesRank && a.loja === lojaAtual && (a.produtoId ? 'id:' + a.produtoId : a.nome) === ref));
   db.pedidosAvulsos.push({ id: uid('ped'), mes: mesRank, loja: lojaAtual, fornecedor: forn, nome: rotulo, apresentacao: apres, produtoId: r.prod && temId(r.prod) ? String(r.prod.id) : '' });
+  antigos.filter(a => !db.pedidosAvulsos.some(b => b.id === a.id)).forEach(a => publicarEstado('pedido|' + a.id, null));
+  const novo = db.pedidosAvulsos[db.pedidosAvulsos.length - 1];
+  publicarEstado('pedido|' + novo.id, novo);
   setEstoqueAtual(ref, est);
   setMetaEstoque(ref, meta);
   definirFornecedorProduto(ref, forn); // salva e redesenha a tela
@@ -819,6 +897,7 @@ async function adicionarItemPedidoFornecedor() {
 function removerItemPedidoAvulso(id) {
   if (!ehAdmin()) return;
   db.pedidosAvulsos = (db.pedidosAvulsos || []).filter(x => x.id !== id);
+  publicarEstado('pedido|' + id, null);
   save();
   render();
 }
@@ -1058,7 +1137,7 @@ async function desfazerUltimaAlteracao() {
     arr[idx] = structuredCloneSafe(ult.antes);
     db.historicoUndo.pop();
     save();
-    gravarLancamentoSupa(ult.payloadAntes);
+    gravarLancamentoSupa(ult.payloadAntes, true);
     render();
     return mostrarMsgAcao('↩️ Retificação desfeita: valor anterior restaurado.', '#0a8a3a');
   }
@@ -1143,6 +1222,14 @@ function tokenPrecisaRenovar(margemSeg) {
 
 async function renovarSessaoSupa(forcar) {
   if (!sessaoCaixa || !sessaoCaixa.refresh_token) return false;
+  // outra aba pode já ter renovado: usa o token mais novo em vez de gastar o antigo
+  try {
+    const salva = JSON.parse(localStorage.getItem('caixa-sessao') || 'null');
+    if (salva && salva.refresh_token !== sessaoCaixa.refresh_token) {
+      sessaoCaixa = salva;
+      if (!tokenPrecisaRenovar(300)) return true;
+    }
+  } catch (_e) {}
   if (!forcar && !tokenPrecisaRenovar(300)) return true;
   if (_refreshPromise) return _refreshPromise;
 
@@ -1453,17 +1540,25 @@ async function atualizarProdutoSupa(prodId, dados) {
 }
 
 function enfileirarEnvio(opItem) {
-  db.filaEnvio = Array.isArray(db.filaEnvio) ? db.filaEnvio : [];
-  if (opItem.op === 'upsert_lanc' && opItem.payload && opItem.payload.client_id) {
-    db.filaEnvio = db.filaEnvio.filter(x => !(x.op === 'upsert_lanc' && x.payload && x.payload.client_id === opItem.payload.client_id));
+  let fila = db.filaEnvio;
+  const p = opItem.payload || {};
+  const mesmoLanc = x => x.op === 'upsert_lanc' && x.payload.client_id === p.client_id;
+  if (opItem.op === 'upsert_lanc' && p.client_id) {
+    // se o lançamento ainda nem foi criado no banco, a retificação continua sendo criação
+    if (opItem.somenteAtualizar && fila.some(x => mesmoLanc(x) && !x.somenteAtualizar)) opItem.somenteAtualizar = false;
+    fila = fila.filter(x => !mesmoLanc(x));
   } else if (opItem.op === 'delete_lanc' && opItem.client_id) {
-    db.filaEnvio = db.filaEnvio.filter(x => !((x.op === 'upsert_lanc' && x.payload && x.payload.client_id === opItem.client_id) || (x.op === 'delete_lanc' && x.client_id === opItem.client_id)));
-  } else if (opItem.op === 'upsert_cont' && opItem.payload) {
-    db.filaEnvio = db.filaEnvio.filter(x => !(x.op === 'upsert_cont' && x.payload && x.payload.dados === opItem.payload.dados && x.payload.Momento === opItem.payload.Momento));
-  } else if (opItem.op === 'upsert_conf' && opItem.payload) {
-    db.filaEnvio = db.filaEnvio.filter(x => !(x.op === 'upsert_conf' && x.payload && x.payload.data === opItem.payload.data && x.payload.loja === opItem.payload.loja));
+    fila = fila.filter(x => !((x.op === 'upsert_lanc' && x.payload.client_id === opItem.client_id) || (x.op === 'delete_lanc' && x.client_id === opItem.client_id)));
+  } else if (opItem.op === 'upsert_cont') {
+    fila = fila.filter(x => !(x.op === 'upsert_cont' && x.payload.dados === p.dados && x.payload.Momento === p.Momento && x.payload.loja === p.loja));
+  } else if (opItem.op === 'upsert_conf') {
+    fila = fila.filter(x => !(x.op === 'upsert_conf' && x.payload.data === p.data && x.payload.loja === p.loja));
+  } else if (opItem.op === 'upsert_estado') {
+    const anterior = fila.find(x => x.op === 'upsert_estado' && x.payload.loja === p.loja && x.payload.chave === p.chave);
+    if (anterior) { p.base = anterior.payload.base; fila = fila.filter(x => x !== anterior); }
   }
-  db.filaEnvio.push(Object.assign({ qid: uid('q'), ts: Date.now() }, opItem));
+  fila.push(Object.assign({ qid: uid('q'), ts: Date.now() }, opItem));
+  db.filaEnvio = fila;
   save();
 }
 
@@ -1476,6 +1571,21 @@ async function enviarItemFila(item) {
   const filtroId = cid => String(cid).startsWith('sid_')
     ? 'id=eq.' + encodeURIComponent(String(cid).slice(4))
     : 'client_id=eq.' + encodeURIComponent(cid);
+  if (item.op === 'upsert_lanc' && item.somenteAtualizar) {
+    // retificação só altera: nunca recria um lançamento excluído em outro aparelho
+    const corpo = Object.assign({}, item.payload);
+    delete corpo.client_id;
+    const alvo = '/rest/v1/caixa_lancamentos?' + filtroId(item.payload.client_id);
+    const r = await supaFetch(alvo, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(corpo) });
+    if (!r.ok) return falha(r);
+    const linhas = await r.json().catch(() => []);
+    if (linhas.length) return { ok: true };
+    const existe = await supaFetch(alvo + '&select=client_id', { method: 'GET' });
+    if (!existe.ok) return falha(existe);
+    if ((await existe.json()).length) return { ok: false, status: 403, msg: 'Sem permissão para retificar' };
+    registrarConflito(`A retificação de ${brl(corpo.valor)} (${corpo.data}) não foi aplicada: o lançamento foi excluído em outro aparelho.`);
+    return { ok: true };
+  }
   if (item.op === 'upsert_lanc') {
     const antigo = String(item.payload.client_id).startsWith('sid_');
     const corpo = Object.assign({}, item.payload);
@@ -1508,6 +1618,7 @@ async function enviarItemFila(item) {
     const r = await supaFetch('/rest/v1/caixa_contagens?on_conflict=dados,Momento,loja', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(item.payload) });
     return r.ok ? { ok: true } : falha(r);
   }
+  if (item.op === 'upsert_estado' || item.op === 'delta_estado') return enviarEstado(item, falha);
   if (item.op === 'upsert_conf') {
     const r = await supaFetch('/rest/v1/caixa_conferencias?on_conflict=data,loja', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(item.payload) });
     return r.ok ? { ok: true } : falha(r);
@@ -1526,6 +1637,7 @@ function prioridadeFila(item) {
   if (item.op === 'delete_lanc') return 5;
   if (item.op === 'upsert_cont') return 6;
   if (item.op === 'upsert_conf') return 7;
+  if (item.op === 'upsert_estado' || item.op === 'delta_estado') return 8;
   return 9;
 }
 
@@ -1548,9 +1660,8 @@ async function processarFilaEnvio() {
         const res = await enviarItemFila(item);
         if (res.ok) { remover(); continue; }
         tudoOk = false;
-        if (res.status === 403 && !ehAdmin()) {
-          remover();
-          setStatusSync('Ação não permitida pelo servidor (RLS)', '#ff8a80');
+        if (res.status === 403) {
+          setStatusSync('Servidor recusou por permissão (RLS). Registro mantido neste aparelho.', '#ff8a80');
         } else if (res.bloqueado) {
           remover();
           setStatusSync(res.msg, '#ff8a80');
@@ -1574,7 +1685,7 @@ async function processarFilaEnvio() {
   }
 }
 
-async function gravarLancamentoSupa(l) {
+async function gravarLancamentoSupa(l, somenteAtualizar) {
   const payload = {
     client_id: l.client_id || uid(l.tipo),
     tipo: l.tipo,
@@ -1588,7 +1699,7 @@ async function gravarLancamentoSupa(l) {
     pagamento: l.pagamento || null,
     loja: lojaAtual
   };
-  enfileirarEnvio({ op: 'upsert_lanc', payload });
+  enfileirarEnvio({ op: 'upsert_lanc', payload, somenteAtualizar: !!somenteAtualizar });
   if (!sessaoCaixa || !sessaoCaixa.access_token) {
     setStatusSync('Offline — salvo na fila (' + db.filaEnvio.length + ')', '#ffcc80');
     return false;
@@ -1702,14 +1813,20 @@ async function sincronizarSupa(silencioso) {
     await processarFilaEnvio();
 
     const lojaFiltro = '&loja=eq.' + encodeURIComponent(lojaAtual);
+    const completa = !silencioso || lojaCarregada !== lojaAtual || Date.now() - cargaCompletaEm > 1800000;
+    const d = new Date();
+    d.setDate(d.getDate() - DIAS_SYNC_RAPIDO);
+    const corte = completa ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
     const [rProd, rLanc, rCont, rConf, rAud, rLojas] = await Promise.all([
       supaTudo('/rest/v1/produtos?select=*&order=nome.asc,id.asc'),
-      supaTudo('/rest/v1/caixa_lancamentos?select=*&order=data.desc,id.desc' + lojaFiltro),
-      supaTudo('/rest/v1/caixa_contagens?select=*&order=dados.desc,Momento.asc' + lojaFiltro),
+      supaTudo('/rest/v1/caixa_lancamentos?select=*&order=data.desc,id.desc' + lojaFiltro + (corte ? '&data=gte.' + corte : '')),
+      supaTudo('/rest/v1/caixa_contagens?select=*&order=dados.desc,Momento.asc' + lojaFiltro + (corte ? '&dados=gte.' + corte : '')),
       supaTudo('/rest/v1/caixa_conferencias?select=*&order=data.desc' + lojaFiltro).catch(() => ({ ok: false })),
       ehAdmin() ? supaFetch('/rest/v1/caixa_auditoria?select=*&order=id.desc&limit=30' + lojaFiltro, { method: 'GET' }).catch(() => ({ ok: false })) : Promise.resolve({ ok: false }),
       supaFetch('/rest/v1/lojas?select=nome,endereco,ativa&order=nome.asc', { method: 'GET' }).catch(() => ({ ok: false }))
     ]);
+    const estado = await lerEstado(lojaSync).catch(() => null);
     if (lojaAtual !== lojaSync) { resincronizar = true; return; }
 
     if (!rLanc.ok) {
@@ -1747,7 +1864,7 @@ async function sincronizarSupa(silencioso) {
       db.auditoria = auds;
     }
 
-    const novoHash = JSON.stringify({ p: prods, l: rows, c: crows, cf: confs, a: auds, lj: lojaAtual, f: db.filaEnvio.length });
+    const novoHash = JSON.stringify({ p: prods, l: rows, c: crows, cf: confs, a: auds, e: estado, lj: lojaAtual, f: db.filaEnvio.length });
 
     if (Array.isArray(prods)) {
       db.produtos = prods.map(produtoDeLinha);
@@ -1762,6 +1879,10 @@ async function sincronizarSupa(silencioso) {
         if (umaLoja && p.fornecedorBanco && p.fornecedorBanco !== 'Sem fornecedor' && !db.prodFornecedor['id:' + p.id]) db.prodFornecedor['id:' + p.id] = p.fornecedorBanco;
       });
     }
+
+    const anteriores = {};
+    ['vendas', 'gastos', 'sangrias', 'suprimentos'].forEach(k => { anteriores[k] = corte ? db[k].filter(x => x.data < corte) : []; });
+    const antigasPorData = (mapa) => Object.fromEntries(Object.entries(mapa || {}).filter(([k]) => corte && k.slice(0, 10) < corte));
 
     if (Array.isArray(rows)) {
       const vendasRemotas = rows.filter(x => x.tipo === 'venda').map(x => ({
@@ -1784,7 +1905,7 @@ async function sincronizarSupa(silencioso) {
       const iguais = sacosRemotos.map(s => s.data + '|' + s.produto);
       const antigos = db.sacosAbertos.filter(s => {
         if (s.loja && s.loja !== lojaAtual) return true;
-        if (s.remoto) return false;
+        if (s.remoto) return !!corte && s.data < corte;
         const i = iguais.indexOf(s.data + '|' + s.produto);
         if (i >= 0) { iguais.splice(i, 1); return false; }
         return true;
@@ -1796,15 +1917,17 @@ async function sincronizarSupa(silencioso) {
         desc: x.descricao || 'Complemento de caixa', valor: +(x.valor || 0)
       }));
 
-      const novasAberturas = {};
+      const novasAberturas = antigasPorData(db.aberturas);
       rows.filter(x => x.tipo === 'abertura' && x.data).forEach(x => {
         novasAberturas[x.data] = +(x.valor || 0);
       });
       db.aberturas = novasAberturas;
+      Object.keys(anteriores).forEach(k => { db[k] = anteriores[k].concat(db[k]); });
+      if (completa) { cargaCompletaEm = Date.now(); lojaCarregada = lojaAtual; }
     }
 
     if (Array.isArray(crows)) {
-      const novasContagens = {};
+      const novasContagens = antigasPorData(db.contagens);
       crows.forEach(c => {
         if (!c.dados || !c.Momento) return;
         const mom = String(c.Momento).toLowerCase();
@@ -1816,6 +1939,7 @@ async function sincronizarSupa(silencioso) {
       db.contagens = novasContagens;
     }
 
+    receberEstado(estado);
     aplicarFilaSobreMemoria();
     save();
 
@@ -1910,7 +2034,7 @@ function renderListaProdutos() {
   const container = document.getElementById('listaProdutosWrap');
   if (!container) return;
   const q = semAcento(filtroProdutos);
-  const filtrados = db.produtos.filter(p => !q || semAcento(`${p.nome} ${p.codigo || ''} ${p.apresentacao || ''} ${p.id ?? ''}`).includes(q));
+  const filtrados = (q ? buscarPorInicio(q) : db.produtos);
   container.innerHTML = filtrados.length
     ? filtrados.map(p => `<div class=item-row><span>${esc(p.nome)}${badgeApresentacaoHtml(p)}${p.codigo ? ' <small style="color:#666">(' + esc(p.codigo) + ')</small>' : ''} — <b>${brl(p.preco)}</b></span>${ehAdmin() ? `<span class="acoes"><button type=button class="btn-mini btn-edit" onclick="abrirModalProduto(${jsArg(refDe(p))})">✏️ Preço/Editar</button><button type=button class="btn-mini btn-del" onclick="apagarProduto(${jsArg(refDe(p))})">🗑 Apagar</button></span>` : ''}</div>`).join('')
     : 'Nenhum produto encontrado.';
@@ -1997,8 +2121,7 @@ function render() {
 
       <div id=blocoVendaNormal style="display:${tipoDesc === 'granel' ? 'none' : 'block'};margin-top:10px">
         <label>Produto</label>
-        <input id=prod list=plist autocomplete="off" placeholder="Nome ou código de barras" oninput="acharProduto(this.value)">
-        <datalist id=plist>${[...db.produtos.map(p => p.nome), ...(db.memoria.prod || [])].filter((v, i, a) => a.indexOf(v) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        <input id=prod autocomplete="off" placeholder="Nome ou código de barras" oninput="acharProduto(this.value)" onfocus="acharProduto(this.value)">
         <div id=resultadosProduto></div>
         <div class=grid>
           <div><label>Quantidade</label><input id=qtd type=number value=1 min=0 step=.01 autocomplete="off" oninput="calcDesconto()"></div>
@@ -2406,7 +2529,7 @@ function salvarRetificacao() {
     saldoProjetado = saldoAtualDia + valorAntigo - novoVal;
   }
 
-  if (saldoProjetado < -0.001) {
+  if (saldoProjetado < -0.001 && saldoProjetado < saldoAtualDia) {
     m.textContent = `Bloqueado! Este ajuste deixaria o caixa de ${item.data} negativo (${brl(saldoProjetado)}). Ajuste ou exclua primeiro as saídas vinculadas.`;
     m.style.color = '#d61f1f';
     return;
@@ -2437,7 +2560,7 @@ function salvarRetificacao() {
     resumo: `Retificação (${brl(valorAntigo)} → ${brl(novoVal)})`
   });
 
-  gravarLancamentoSupa(montarPayloadLanc(k, item));
+  gravarLancamentoSupa(montarPayloadLanc(k, item), true);
   save();
   fecharModalRetificar();
   render();
@@ -2538,7 +2661,15 @@ function restaurar(inp) {
       return alert('Esse arquivo não é um backup do caixa.');
     }
     if (!confirm('Restaurar este backup? Os dados atuais deste aparelho serão trocados pelos do arquivo.')) return;
+    // o que ainda não foi enviado neste aparelho não é substituído pelo backup
+    const pendentes = lerFila();
+    delete novo.filaEnvio;
     db = Object.assign(structuredCloneSafe(DEFAULT_DB), novo);
+    db.estadoBase = {};
+    db.conflitos = [];
+    db.sacosAbertos = db.sacosAbertos || [];
+    ligarFila(db);
+    gravarFila(pendentes);
     save();
     alert('Backup restaurado.');
     render();
@@ -2675,30 +2806,28 @@ function adicionarGranelNaVenda() {
 }
 
 
-async function acharProduto(t) {
+function acharProduto(t) {
   clearTimeout(_buscaTimer);
-  if (!t || t.length < 2) return;
+  const d = document.getElementById('resultadosProduto');
+  if (!t.trim()) { if (d) d.innerHTML = ''; return; }
+  if (produtosBanco().length) return mostrarResultadosVenda(t, buscarPorInicio(t));
   _buscaTimer = setTimeout(() => acharProdutoAgora(t), 250);
 }
 
-async function acharProdutoAgora(t) {
-  const codGranel = normalizarCodigoGranel(t);
-  let rs = await buscarProdutoSupa(codGranel || t);
-  if (!rs.length) {
-    const q = semAcento(t);
-    rs = db.produtos.filter(p => semAcento(nomeCompleto(p)).includes(q) || (p.codigo && String(p.codigo) === t.trim()))
-      .map(p => ({ id: p.id, nome: p.nome, apresentacao: p.apresentacao, codigo_barras: p.codigo, preco_venda: p.preco, estoque: p.estoqueBanco }));
-  }
+function mostrarResultadosVenda(t, lista) {
   const d = document.getElementById('resultadosProduto');
   const inp = document.getElementById('prod');
-  if (!d || !inp || inp.value !== t) return; // resposta atrasada
-  d.innerHTML = rs.length
-    ? `<div class="busca-dropdown">${rs.map(x => {
-        const ref = temId(x) ? 'id:' + x.id : x.nome;
-        const info = [temId(x) ? 'ID ' + x.id : '', x.codigo_barras, x.estoque !== undefined && x.estoque !== null ? 'estoque ' + x.estoque : ''].filter(Boolean).map(esc).join(' • ');
-        return `<button type=button onclick="selecionarProdutoVenda(${jsArg(ref)}, ${Number(x.preco_venda) || 0})"><b>${esc(x.nome)}</b> ${esc(x.apresentacao || '')} — <b>${brl(x.preco_venda || 0)}</b><br><small style="color:#666">${info}</small></button>`;
+  if (!d || !inp || inp.value !== t) return;
+  d.innerHTML = lista.length
+    ? `<div class="busca-dropdown">${lista.slice(0, 200).map(p => {
+        const info = [temId(p) ? 'ID ' + p.id : '', p.codigo, p.estoqueBanco !== undefined && p.estoqueBanco !== null ? 'estoque ' + getEstoqueAtual(refDe(p)) : ''].filter(Boolean).map(esc).join(' • ');
+        return `<button type=button onclick="selecionarProdutoVenda(${jsArg(refDe(p))}, ${Number(p.preco) || 0})"><b>${esc(p.nome)}</b> ${esc(p.apresentacao || '')} — <b>${brl(p.preco || 0)}</b><br><small style="color:#666">${info}</small></button>`;
       }).join('')}</div>`
     : '<p class=bad>Produto não encontrado no banco. Pode digitar o preço na mão.</p>';
+}
+async function acharProdutoAgora(t) {
+  const rs = await buscarProdutoSupa(t);
+  mostrarResultadosVenda(t, rs.map(produtoDeLinha));
 }
 
 async function entrarCaixa() {
@@ -2721,6 +2850,8 @@ async function entrarCaixa() {
 }
 
 function sairCaixa() {
+  if (db.filaEnvio.length && !confirm(`Há ${db.filaEnvio.length} registro(s) ainda não enviados. Eles só sobem quando alguém entrar de novo neste aparelho. Sair assim mesmo?`)) return;
+  canalEstado = null;
   sessaoCaixa = null;
   meuPapel = '';
   ultimoHashRemoto = '';
@@ -2757,6 +2888,7 @@ function itemAtual() {
 }
 
 function mostrarCarrinho() {
+  guardarCarrinho();
   const d = document.getElementById('carrinhoLista');
   if (!d) return;
   const total = carrinho.reduce((a, x) => a + x.valor, 0);
@@ -2983,7 +3115,24 @@ async function produto() {
   const dados = { nome: val('pn'), codigo_barras: val('pc'), preco_venda: +val('pp') || 0, estoque: 1, ativo: true, categoria: 'Outros' };
   if (!dados.nome) return dizer('Digite o nome do produto.', '#d61f1f');
   if (!estaOnlineELogado()) return dizer('🔴 Você está sem conexão ou não logado. O produto não foi salvo.', '#d61f1f');
-  const res = await gravarProduto('POST', '', dados);
+  if (_salvandoProduto) return;
+  _salvandoProduto = true;
+  dizer('Conferindo se já existe...', '#1565c0');
+  let res;
+  try {
+    const filtro = dados.codigo_barras
+      ? 'codigo_barras=eq.' + encodeURIComponent(dados.codigo_barras)
+      : 'nome=ilike.' + encodeURIComponent(dados.nome.replace(/[%_*\\]/g, '\\$&'));
+    const r = await supaFetch('/rest/v1/produtos?select=id,nome&limit=1&' + filtro, { method: 'GET' });
+    if (!r.ok) return dizer('🔴 Não foi possível conferir duplicidade. Tente de novo.', '#d61f1f');
+    const ja = await r.json();
+    if (ja.length) return dizer(`🔴 Já cadastrado: "${ja[0].nome}" (ID ${ja[0].id}). Edite esse produto.`, '#d61f1f');
+    res = await gravarProduto('POST', '', dados);
+  } catch (_e) {
+    return dizer('🔴 Sem conexão. O produto não foi salvo.', '#d61f1f');
+  } finally {
+    _salvandoProduto = false;
+  }
   if (!res.ok) return dizer('🔴 Não salvou no banco: ' + res.msg, '#d61f1f');
   db.produtos.push({ id: res.linha.id, nome: dados.nome, codigo: dados.codigo_barras, preco: dados.preco_venda, estoqueBanco: res.linha.estoque, apresentacao: res.linha.apresentacao || '' });
   db.produtos.sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
@@ -3211,22 +3360,23 @@ function nomeCompleto(p) {
 
 function resolverProduto(ref) {
   const bruto = String((ref && typeof ref === 'object') ? refDe(ref) : (ref || '')).trim();
-  const lista = produtosBanco();
+  const ix = indiceProdutos();
+  let r = ix.memo.get(bruto);
+  if (!r) { r = procurarProduto(bruto, ix); ix.memo.set(bruto, r); }
+  return r;
+}
+function procurarProduto(bruto, ix) {
   const nada = { prod: null, conflito: false };
+  const unico = c => ({ prod: c.length === 1 ? c[0] : null, conflito: c.length > 1 });
   if (!bruto) return nada;
-  if (bruto.startsWith('id:')) return { prod: lista.find(p => String(p.id) === bruto.slice(3)) || null, conflito: false };
+  if (bruto.startsWith('id:')) return { prod: ix.id.get(bruto.slice(3)) || null, conflito: false };
   const curto = bruto.match(/^#(\d{2})\s+/);
   const longo = bruto.match(/\((20000000\d{2})\)\s*$/);
   const cod = longo ? longo[1] : (curto ? '20000000' + curto[1] : (/^\d{8,}$/.test(bruto) ? bruto : ''));
-  if (cod) {
-    const c = lista.filter(p => String(p.codigo || '') === cod);
-    if (c.length) return { prod: c.length === 1 ? c[0] : null, conflito: c.length > 1 };
-  }
+  if (cod && ix.codigo.has(cod)) return unico(ix.codigo.get(cod));
   const limpo = semAcento(bruto.replace(/^#\d{2}\s+/, '').replace(/\s*\(20000000\d{2}\)\s*$/, ''));
   if (!limpo) return nada;
-  let c = lista.filter(p => semAcento(nomeCompleto(p)) === limpo);
-  if (!c.length) c = lista.filter(p => semAcento(p.nome) === limpo);
-  return { prod: c.length === 1 ? c[0] : null, conflito: c.length > 1 };
+  return unico(ix.completo.get(limpo) || ix.nome.get(limpo) || []);
 }
 
 function nomeDeRef(ref) {
@@ -3241,7 +3391,7 @@ function lerPorProduto(mapa, ref) {
   const v = mapa[(lojaAtual || LOJA_PADRAO) + '|id:' + p.id];
   if (!vazio(v)) return v;
   // dado antigo gravado por nome: só é herdado quando o nome identifica um único produto
-  const homonimos = produtosBanco().filter(x => semAcento(x.nome) === semAcento(p.nome)).length;
+  const homonimos = (indiceProdutos().nome.get(semAcento(p.nome)) || []).length;
   return homonimos === 1 ? mapa[chaveEstLoja(p.nome)] : undefined;
 }
 
@@ -3255,7 +3405,7 @@ function removerSaco(id) {
   const idx = (db.sacosAbertos || []).findIndex(s => s.id === id);
   if (idx < 0) return false;
   const s = db.sacosAbertos[idx];
-  setEstoqueAtual(s.produto, getEstoqueAtual(s.produto) + (+s.qtd || 1));
+  somarEstoque(s.produto, +s.qtd || 1, 'desfaz:' + id);
   db.sacosAbertos.splice(idx, 1);
   db.historicoUndo = db.historicoUndo.filter(u => !(u.tipo === 'abrir_saco' && u.id === id));
   save();
@@ -3360,7 +3510,14 @@ async function supaTudo(path) {
     const total = Number(String((r.headers && r.headers.get('content-range')) || '').split('/')[1]);
     if (total ? todos.length >= total : j.length < 1000) break;
   }
-  return { ok: true, json: async () => todos };
+  const vistos = new Set();
+  const unicos = todos.filter(x => {
+    if (x.id === undefined || x.id === null) return true;
+    if (vistos.has(x.id)) return false;
+    vistos.add(x.id);
+    return true;
+  });
+  return { ok: true, json: async () => unicos };
 }
 
 function ehLinhaSaco(x) {
@@ -3384,6 +3541,217 @@ function produtoDeLinha(p) {
   return { id: p.id, nome: p.nome, codigo: p.codigo_barras || '', preco: +p.preco_venda || 0, estoqueBanco: p.estoque, metaBanco: p.meta_estoque, fornecedorBanco: p.fornecedor || '', apresentacao: p.apresentacao || '' };
 }
 
+// ---- Estoque, meta, fornecedores e itens de pedido em todos os aparelhos (tabela caixa_estado) ----
+function publicarEstado(chave, valor, loja, inicial) {
+  if (estadoDisponivel === false) return;
+  const l = loja || lojaAtual;
+  enfileirarEnvio({ op: 'upsert_estado', inicial: !!inicial, payload: { loja: l, chave, valor: valor === undefined ? null : valor, base: db.estadoBase[l + '#' + chave] || null } });
+  agendarEnvioEstado();
+}
+function agendarEnvioEstado() {
+  clearTimeout(_envioEstado);
+  _envioEstado = setTimeout(() => processarFilaEnvio(), 300);
+}
+// opId fixo por operação: repetir o envio (ou desfazer em dois aparelhos) não conta duas vezes
+function somarEstoque(ref, delta, opId) {
+  const antes = getEstoqueAtual(ref);
+  const k = chaveProduto(ref);
+  db.estoqueLoja[k] = Math.max(0, antes + delta);
+  if (estadoDisponivel !== false) {
+    enfileirarEnvio({ op: 'delta_estado', opId, payload: { loja: lojaAtual, chave: 'estoque|' + k.slice(lojaAtual.length + 1), delta, inicial: antes } });
+    agendarEnvioEstado();
+  } else save();
+}
+function registrarConflito(texto) {
+  db.conflitos = db.conflitos.concat(texto).slice(-10);
+  save();
+}
+function limparConflitos() {
+  db.conflitos = [];
+  save();
+}
+async function enviarEstado(item, falha) {
+  const p = item.payload;
+  const soma = item.op === 'delta_estado';
+  const r = await supaFetch('/rest/v1/rpc/' + (soma ? 'caixa_somar' : 'caixa_gravar'), {
+    method: 'POST',
+    body: JSON.stringify(soma
+      ? { p_loja: p.loja, p_chave: p.chave, p_delta: p.delta, p_inicial: p.inicial, p_op: item.opId }
+      : { p_loja: p.loja, p_chave: p.chave, p_valor: p.valor, p_base: p.base, p_op: item.qid })
+  });
+  if (r.status === 404) {
+    const t = await supaFetch('/rest/v1/caixa_estado?select=chave&limit=1', { method: 'GET' });
+    if (t.status === 404) { estadoDisponivel = false; return { ok: true }; }
+    return { ok: false, status: 404, msg: 'Rode o arquivo caixa_estado.sql novo no Supabase' };
+  }
+  if (!r.ok) return falha(r);
+  const res = await r.json();
+  if (!res || typeof res.ok !== 'boolean') return { ok: false, status: r.status, msg: 'Resposta inesperada do banco' };
+  const id = p.loja + '#' + p.chave;
+  db.estadoBase[id] = res.atualizado_em;
+  if (res.ok) {
+    // alterações seguintes deste aparelho partem da versão recém-gravada
+    db.filaEnvio = db.filaEnvio.map(x => {
+      if (x.qid !== item.qid && x.op === 'upsert_estado' && x.payload.loja === p.loja && x.payload.chave === p.chave) x.payload.base = res.atualizado_em;
+      return x;
+    });
+    if (soma && !db.filaEnvio.some(x => x.qid !== item.qid && x.payload && x.payload.chave === p.chave && x.payload.loja === p.loja)) aplicarEstado(p.loja, p.chave, res.valor);
+  } else {
+    aplicarEstado(p.loja, p.chave, res.valor);
+    if (!item.inicial) {
+      const simples = v => (v !== null && typeof v === 'object') ? 'outra versão' : String(v ?? 'removido');
+      const [tipo, ...resto] = p.chave.split('|');
+      const nomes = { estoque: 'Estoque', meta: 'Meta', forn: 'Fornecedor', fornecedores: 'Lista de fornecedores', pedido: 'Item de pedido' };
+      const alvo = resto.join('|');
+      registrarConflito(`${nomes[tipo] || tipo}${alvo ? ' de ' + nomeDeRef(alvo) : ''}: outro aparelho alterou antes. Ficou "${simples(res.valor)}"; o seu "${simples(p.valor)}" não foi aplicado. Confira e lance de novo se precisar.`);
+    }
+  }
+  save();
+  return { ok: true };
+}
+function publicarProduto(tipo, mapa, ref) {
+  const k = chaveProduto(ref);
+  publicarEstado(tipo + '|' + k.slice((lojaAtual || LOJA_PADRAO).length + 1), mapa[k]);
+}
+function aplicarEstado(loja, chave, valor) {
+  const i = chave.indexOf('|');
+  const tipo = i < 0 ? chave : chave.slice(0, i);
+  const resto = i < 0 ? '' : chave.slice(i + 1);
+  if (tipo === 'estoque') db.estoqueLoja[loja + '|' + resto] = valor;
+  else if (tipo === 'meta') db.metasLoja[loja + '|' + resto] = valor;
+  else if (tipo === 'forn') { if (valor) db.prodFornecedor[resto] = valor; else delete db.prodFornecedor[resto]; }
+  else if (tipo === 'fornecedores') { if (Array.isArray(valor) && valor.length) db.fornecedores = valor; }
+  else if (tipo === 'pedido') {
+    db.pedidosAvulsos = db.pedidosAvulsos.filter(a => a.id !== resto);
+    if (valor) db.pedidosAvulsos.push(valor);
+  }
+}
+async function lerEstado(loja) {
+  if (estadoDisponivel === false) return null;
+  const lojas = encodeURIComponent('"*","' + String(loja).replace(/"/g, '') + '"');
+  const r = await supaTudo('/rest/v1/caixa_estado?select=loja,chave,valor,atualizado_em&order=loja.asc,chave.asc&loja=in.(' + lojas + ')');
+  if (!r.ok) {
+    if (r.status === 404) estadoDisponivel = false;
+    return null;
+  }
+  estadoDisponivel = true;
+  return r.json();
+}
+function receberEstado(linhas) {
+  if (!Array.isArray(linhas)) return;
+  const remotas = new Set(linhas.map(l => l.loja + '#' + l.chave));
+  linhas.forEach(l => { aplicarEstado(l.loja, l.chave, l.valor); db.estadoBase[l.loja + '#' + l.chave] = l.atualizado_em; });
+  // o que ainda está na fila deste aparelho é mais novo que o banco
+  db.filaEnvio.sort((a, b) => a.ts - b.ts).forEach(x => {
+    if (x.op === 'upsert_estado') aplicarEstado(x.payload.loja, x.payload.chave, x.payload.valor);
+    if (x.op === 'delta_estado') {
+      const atual = linhas.find(l => l.loja === x.payload.loja && l.chave === x.payload.chave);
+      const base = atual ? Number(atual.valor) || 0 : x.payload.inicial;
+      aplicarEstado(x.payload.loja, x.payload.chave, Math.max(0, base + x.payload.delta));
+    }
+  });
+  // primeira vez: envia o que só existe neste aparelho
+  db.estadoEnviado = db.estadoEnviado || {};
+  if (!db.estadoEnviado[lojaAtual]) {
+    const enviar = (chave, valor, loja) => { if (!remotas.has((loja || lojaAtual) + '#' + chave)) publicarEstado(chave, valor, loja, true); };
+    const prefixo = lojaAtual + '|';
+    [['estoque', db.estoqueLoja], ['meta', db.metasLoja]].forEach(([tipo, mapa]) => {
+      Object.entries(mapa).filter(([k]) => k.startsWith(prefixo)).forEach(([k, v]) => {
+        const resto = k.slice(prefixo.length);
+        const prod = resto.startsWith('id:') ? resolverProduto(resto).prod : null;
+        // não envia valor que apenas veio copiado do próprio banco
+        if (tipo === 'estoque' && prod && Number(prod.estoqueBanco) === Number(v)) return;
+        if (tipo === 'meta' && !(+v > 0)) return;
+        enviar(tipo + '|' + resto, v);
+      });
+    });
+    Object.entries(db.prodFornecedor).forEach(([k, v]) => enviar('forn|' + k, v, '*'));
+    enviar('fornecedores', db.fornecedores, '*');
+    db.pedidosAvulsos.filter(a => a.loja === lojaAtual).forEach(a => enviar('pedido|' + a.id, a));
+    db.estadoEnviado[lojaAtual] = true;
+  }
+  if (!canalEstado && supaRtClient) {
+    let espera = null;
+    canalEstado = supaRtClient.channel('jm-pet-estado-rt')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caixa_estado' }, () => {
+        clearTimeout(espera);
+        espera = setTimeout(() => sincronizarSupa(true), 350);
+      })
+      .subscribe();
+  }
+}
+// ---- Proteção contra perda: aviso de pendências e carrinho guardado ----
+function guardarCarrinho() {
+  try { localStorage.setItem('jmpet-carrinho', JSON.stringify({ loja: lojaAtual, itens: carrinho })); } catch (_e) {}
+}
+function avisarPendentes() {
+  const el = document.getElementById('avisoPendente');
+  if (!el) return;
+  const n = (db.filaEnvio || []).length;
+  const c = db.conflitos || [];
+  const html = (n ? `<div>⚠️ ${n} registro(s) só neste aparelho, ainda não enviados. Mantenha o app aberto com internet.</div>` : '') +
+    (c.length ? c.map(t => `<div>❗ ${esc(t)}</div>`).join('') + '<button type="button" class="btn-mini btn-amber" onclick="limparConflitos()">Já conferi</button>' : '');
+  el.style.display = html ? 'block' : 'none';
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+window.addEventListener('storage', e => { if (e.key === CHAVE_FILA) avisarPendentes(); });
+window.addEventListener('beforeunload', e => {
+  if (db.filaEnvio.length) { e.preventDefault(); e.returnValue = ''; }
+});
+
+// ---- Busca: cada palavra digitada precisa ser o começo de uma palavra do produto ----
+function buscarPorInicio(termo) {
+  const q = semAcento(termo);
+  if (!q) return [];
+  const partes = q.split(/\s+/);
+  return produtosBanco().map(p => {
+    const nome = semAcento(nomeCompleto(p));
+    const palavras = nome.split(/[^a-z0-9]+/).filter(Boolean);
+    const cod = String(p.codigo || '');
+    let nota = -1;
+    if (nome.startsWith(q)) nota = 0;
+    else if (partes.every(t => palavras.some(w => w.startsWith(t)))) nota = 1;
+    else if (/^\d{4,}$/.test(q) && cod.startsWith(q)) nota = 2;
+    return { p, nome, nota };
+  }).filter(x => x.nota >= 0).sort((a, b) => a.nota - b.nota || a.nome.localeCompare(b.nome)).map(x => x.p);
+}
+
+// ---- Corretor: compara com as palavras dos produtos e fornecedores cadastrados ----
+let _vocab = null;
+function vocabulario() {
+  const ix = indiceProdutos();
+  if (_vocab && _vocab.ix === ix) return _vocab.palavras;
+  const palavras = new Map();
+  const juntar = t => String(t || '').split(/[^A-Za-zÀ-ÿ]+/).forEach(w => { if (w.length >= 4) palavras.set(semAcento(w), w); });
+  (db.fornecedores || []).forEach(f => juntar(f.nome + ' ' + f.palavras));
+  produtosBanco().forEach(p => juntar(p.nome));
+  _vocab = { ix, palavras };
+  return palavras;
+}
+function distancia(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+function sugerirPalavra(tok) {
+  const low = semAcento(tok);
+  if (low.length < 4 || /\d/.test(low) || SIGLAS_VALIDAS.has(low)) return '';
+  const palavras = vocabulario();
+  // palavra ainda sendo digitada não é erro
+  for (const k of palavras.keys()) if (k.startsWith(low)) return '';
+  let melhor = '', menor = low.length >= 7 ? 3 : 2;
+  for (const [k, original] of palavras) {
+    if (Math.abs(k.length - low.length) >= menor) continue;
+    const d = distancia(low, k);
+    if (d < menor) { menor = d; melhor = original; }
+  }
+  return melhor;
+}
+
 try { if (localStorage.getItem('caixa-side-collapsed') === '1') document.getElementById('appShell').classList.add('sidebar-collapsed'); } catch (_e) {}
 render();
 function checarOrtografiaCampo(el) {
@@ -3396,7 +3764,7 @@ function checarOrtografiaCampo(el) {
     if (tok.length <= 2 || /\d/.test(tok)) return false; // medidas e códigos: 14kg, 200g, 500ml
     const low = semAcento(tok);
     if (SIGLAS_VALIDAS.has(low)) return false;
-    return /([a-z])\1\1/.test(low) || !/[aeiouy]/.test(low) || /[bcdfghjkmnpqstvxz]{4,}/.test(low);
+    return !!sugerirPalavra(tok) || /([a-z])\1\1/.test(low) || !/[aeiouy]/.test(low) || /[bcdfghjkmnpqstvxz]{4,}/.test(low);
   });
   el.classList.toggle('spell-err', suspeitos.length > 0);
   if (!suspeitos.length) { if (hint) hint.remove(); return; }
@@ -3406,7 +3774,7 @@ function checarOrtografiaCampo(el) {
     hint.className = 'spell-hint';
     (el.closest('.campo-linha') || el).insertAdjacentElement('afterend', hint);
   }
-  hint.textContent = '⚠️ Revise a escrita: ' + suspeitos.join(', ');
+  hint.textContent = '⚠️ Revise a escrita: ' + suspeitos.map(t => { const c = sugerirPalavra(t); return c ? `${t} (seria "${c}"?)` : t; }).join(', ');
 }
 
 document.addEventListener('input', e => {
@@ -3444,11 +3812,9 @@ async function buscarProdutoPedidoBanco(termo) {
   clearTimeout(_buscaPedTimer);
   if (!box) return;
   if (!t) { box.innerHTML = ''; return; }
-  const q = semAcento(t);
-  const ordenar = lista => lista.sort((a, b) => (semAcento(a.nome).startsWith(q) ? 0 : 1) - (semAcento(b.nome).startsWith(q) ? 0 : 1) || nomeCompleto(a).localeCompare(nomeCompleto(b)));
-  const locais = ordenar((db.produtos || []).filter(p => semAcento(`${nomeCompleto(p)} ${p.codigo || ''}`).includes(q)));
+  const locais = buscarPorInicio(t);
   function mostrar(lista) {
-    box.innerHTML = `<div class="busca-dropdown">${lista.length ? lista.slice(0, 15).map(p => {
+    box.innerHTML = `<div class="busca-dropdown">${lista.length ? lista.slice(0, 200).map(p => {
       const est = p.estoqueBanco ?? getEstoqueAtual(refDe(p));
       return `<button type=button onclick="selecionarProdutoPedidoBanco(${jsArg(refDe(p))})"><b>${esc(p.nome)}</b>${badgeApresentacaoHtml(p)}<br><small style="color:#666">${p.codigo ? esc(p.codigo) + ' • ' : ''}estoque ${esc(est)}</small></button>`;
     }).join('') : `<div style="padding:10px 12px;font-size:13px;color:#c62828"><b>Não encontrado no banco:</b> "${esc(t)}". Você ainda pode adicionar como item local.</div>`}</div>`;
@@ -3468,7 +3834,7 @@ async function buscarProdutoPedidoBanco(termo) {
         db.produtos.push(produtoDeLinha(x));
         novos++;
       });
-      if (novos) { save(); mostrar(ordenar((db.produtos || []).filter(p => semAcento(`${nomeCompleto(p)} ${p.codigo || ''}`).includes(q)))); }
+      if (novos) { save(); mostrar(buscarPorInicio(t)); }
     } catch (_e) {}
   }, 180);
 }
@@ -3534,6 +3900,7 @@ new MutationObserver(() => colorirDinheiro()).observe(document.body, { childList
 
 renderSaudacao();
 renderSeletorLoja();
+avisarPendentes();
 if (sessaoCaixa) {
   renovarSessaoSupa(false).then(() => carregarPapel()).then(() => {
     renderSeletorLoja();
